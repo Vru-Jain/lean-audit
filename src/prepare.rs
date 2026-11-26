@@ -1,5 +1,6 @@
-//! Builds the target and writes its kernel exports by shelling out to `lake` and `lean4export`. No Lean
-//! code of ours runs; elan is never installed by this tool.
+//! Builds the target and writes its kernel exports by shelling out to `lake` and `lean4export`. The one Lean
+//! program of ours, `src/lean/TypeHash.lean`, only hashes Mathlib's theorem types; elan is never installed by
+//! this tool.
 
 use crate::graph::{paper_tag, DEFAULT_PAPER_NAMESPACE};
 use crate::hashidx::{index_theorem_types, write_index};
@@ -124,6 +125,33 @@ fn build_lean4export(toolchain: &str) -> Result<PathBuf> {
     bail!("leanprover/lean4export has no release {} for toolchain {toolchain}", tags.join(" or "))
 }
 
+const TYPE_HASH_SOURCE: &str = include_str!("lean/TypeHash.lean");
+
+/// Builds `src/lean/TypeHash.lean` with the project's toolchain; it writes the index `hashidx` would build from
+/// a lean4export file, without the export.
+pub fn build_type_hasher(toolchain: &str) -> Result<PathBuf> {
+    let version = toolchain.rsplit(':').next().unwrap_or(toolchain);
+    let dir = cache_dir()?.join("tools").join(format!("typehash-{version}"));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("Main.lean"), TYPE_HASH_SOURCE)?;
+    std::fs::write(dir.join("lean-toolchain"), format!("{toolchain}\n"))?;
+    std::fs::write(
+        dir.join("lakefile.toml"),
+        "name = \"typehash\"\n\n[[lean_exe]]\nname = \"typehash\"\nroot = \"Main\"\nsupportInterpreter = true\n",
+    )?;
+    let mut c = Command::new("lake");
+    c.args(["build", "typehash"]).current_dir(&dir);
+    run(c, "building the type hasher")?;
+    Ok(dir.join(".lake/build/bin").join(format!("typehash{}", std::env::consts::EXE_SUFFIX)))
+}
+
+/// `lake env <typehash> <out> <modules>`; run it in the project so Lake supplies the module search path.
+pub fn type_hash_command(tool: &Path, out: &Path, modules: &[String]) -> Command {
+    let mut c = Command::new("lake");
+    c.arg("env").arg(tool).arg(out).args(modules);
+    c
+}
+
 /// The roots plus every Paper-tagged or `Paper.`-namespaced declaration, by kernel name: lean4export looks
 /// private declarations up as `_private.<Module>.0.<Name>`.
 pub fn export_names(roots: &[String], decls: &[SrcDecl]) -> Vec<String> {
@@ -169,12 +197,15 @@ pub fn prepare(p: &ProjectInfo, mathlib_index: bool, lean_threads: Option<usize>
         let rev = rev.context("--mathlib-index needs mathlib in lake-manifest.json")?;
         let idx = cache_dir()?.join(format!("mathlib-{rev}.idx"));
         if !idx.exists() {
-            let ndjson = cache_dir()?.join(format!("mathlib-{rev}.ndjson"));
-            timed("mathlib-export", &mut res, || {
-                export_to(export_command(&tool, &["Mathlib".into()], &[])?, &p.dir, &ndjson)
+            // Written aside and renamed, so an interrupted run never leaves a partial index to be reused.
+            let partial = idx.with_extension("idx.partial");
+            timed("mathlib-index", &mut res, || {
+                let hasher = build_type_hasher(&p.toolchain)?;
+                let mut c = type_hash_command(&hasher, &partial, &["Mathlib".into()]);
+                c.current_dir(&p.dir);
+                run(c, "hashing Mathlib's theorem types")
             })?;
-            timed("mathlib-index", &mut res, || write_index(&index_theorem_types(&ndjson)?, &idx))?;
-            std::fs::remove_file(&ndjson).ok();
+            std::fs::rename(&partial, &idx)?;
         }
         library_index = Some(idx);
     }

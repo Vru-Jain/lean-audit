@@ -1,4 +1,7 @@
-use lean_audit::prepare::{export_command, export_modules, export_names, lean4export_tags};
+use lean_audit::hashidx::{index_theorem_types, read_index};
+use lean_audit::prepare::{
+    build_type_hasher, export_command, export_modules, export_names, lean4export_tags, type_hash_command,
+};
 use lean_audit::project::load_project;
 use lean_audit::source::SrcDecl;
 use std::path::{Path, PathBuf};
@@ -66,4 +69,23 @@ fn lean_threads_cap_the_build() {
     assert!(env.contains(&("LEAN_NUM_THREADS".into(), Some("1".into()))), "{env:?}");
     let c = lean_audit::prepare::lake_command(&p, &["build"], None);
     assert_eq!(c.get_envs().count(), 0, "no override unless asked");
+}
+
+#[test]
+#[ignore = "needs elan and a built fixtures/slop"]
+fn type_hasher_agrees_with_the_export_index() {
+    let p = load_project(Path::new("fixtures/slop")).unwrap();
+    let tool = build_type_hasher(&p.toolchain).unwrap();
+    let out = std::env::temp_dir().join("lean-audit-slop-typehash.idx");
+    let ok = type_hash_command(&tool, &out, &["Slop".into()]).current_dir(&p.dir).status().unwrap().success();
+    assert!(ok, "typehash failed");
+    let lean = read_index(&out).unwrap();
+    let rust = index_theorem_types(Path::new("tests/fixtures/slop/export.ndjson")).unwrap();
+    let common: Vec<&String> = rust.keys().filter(|n| lean.contains_key(*n)).collect();
+    assert!(common.len() > 20, "only {} theorems in both indexes", common.len());
+    for n in common {
+        assert_eq!(lean[n], rust[n], "{n}");
+    }
+    assert!(lean.contains_key("Slop.my_add_comm"));
+    std::fs::remove_file(out).ok();
 }
