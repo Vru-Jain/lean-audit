@@ -1,0 +1,104 @@
+use lean_audit::graph::{analyze_lean, LeanAnalysis};
+use lean_audit::hashidx::index_theorem_types;
+use lean_audit::kernel::load_export;
+use lean_audit::model::{Flag, FlagKind};
+use lean_audit::project::load_project;
+use lean_audit::source::read_project_decls;
+use std::path::Path;
+use std::sync::OnceLock;
+
+fn analysis() -> &'static LeanAnalysis {
+    static A: OnceLock<LeanAnalysis> = OnceLock::new();
+    A.get_or_init(|| {
+        let dir = Path::new("fixtures/slop");
+        let built = dir.join(".lake/build/lib/lean/Slop.ilean");
+        if !built.exists() {
+            std::fs::create_dir_all(built.parent().unwrap()).unwrap();
+            std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
+        }
+        let export = Path::new("tests/fixtures/slop/export.ndjson");
+        let p = load_project(dir).unwrap();
+        let k = load_export(export).unwrap();
+        let s = read_project_decls(&p).unwrap();
+        let idx = index_theorem_types(export).unwrap();
+        analyze_lean(&p, &k, &s, &idx, Some(&idx), "Paper.")
+    })
+}
+
+fn flags(kind: FlagKind, decl: &str) -> Vec<&'static Flag> {
+    analysis().flags.iter().filter(|f| f.kind == kind && f.decl.as_deref() == Some(decl)).collect()
+}
+
+#[test]
+fn non_standard_axioms_reach_the_root() {
+    let ax = &analysis().axioms["Slop.thm_main"];
+    assert!(ax.contains(&"Slop.extraAxiom".to_string()));
+    assert!(ax.contains(&"sorryAx".to_string()));
+    let native = ax.iter().find(|a| a.contains("._native.native_decide.")).expect("native_decide axiom");
+    for a in ["Slop.extraAxiom", "sorryAx", native.as_str()] {
+        assert_eq!(flags(FlagKind::NonStandardAxiom, a).len(), 1, "{a}");
+    }
+    assert!(flags(FlagKind::NonStandardAxiom, "propext").is_empty());
+}
+
+#[test]
+fn dead_code_and_off_route_paper() {
+    assert_eq!(flags(FlagKind::DeadCode, "Slop.deadLemma").len(), 1);
+    assert_eq!(flags(FlagKind::OffRoutePaper, "Slop.lem_quote").len(), 1);
+    assert!(flags(FlagKind::DeadCode, "Slop.lem_quote").is_empty());
+}
+
+#[test]
+fn no_dead_code_for_private_or_auxiliary_names() {
+    let dead: Vec<_> =
+        analysis().flags.iter().filter(|f| f.kind == FlagKind::DeadCode).filter_map(|f| f.decl.clone()).collect();
+    assert_eq!(dead, vec!["Slop.deadLemma".to_string()]);
+}
+
+#[test]
+fn unused_hypothesis_but_not_for_eta_proofs() {
+    let f = flags(FlagKind::UnusedHypothesis, "Slop.unusedHyp");
+    assert_eq!(f.len(), 1);
+    assert!(f[0].detail.contains('h'));
+    assert!(flags(FlagKind::UnusedHypothesis, "Slop.etaProof").is_empty());
+}
+
+#[test]
+fn standing_hypothesis_with_supplier() {
+    let f = flags(FlagKind::StandingHypothesis, "Slop.prop_standing");
+    assert_eq!(f.len(), 1);
+    assert!(f[0].detail.contains("Slop.StandingHyp"));
+    assert!(f[0].detail.contains("Slop.thm_main"));
+}
+
+#[test]
+fn duplicate_of_a_library_theorem() {
+    let f = flags(FlagKind::Duplicate, "Slop.my_add_comm");
+    assert_eq!(f.len(), 1);
+    assert!(f[0].detail.contains("Nat.add_comm"));
+}
+
+#[test]
+fn contracted_route_edges() {
+    let e = &analysis().route_edges;
+    assert!(e.contains(&("Slop.thm_main".into(), "Slop.lem_bound".into())));
+    assert!(e.contains(&("Slop.thm_main".into(), "Slop.prop_standing".into())));
+    assert!(!e.iter().any(|(_, b)| b == "Slop.lem_quote"));
+}
+
+#[test]
+fn trusted_surface() {
+    assert_eq!(analysis().trusted_surface, vec!["Slop.matchy".to_string()]);
+    assert!(analysis().flags.iter().all(|f| f.kind != FlagKind::TrustedDefOutsideStatement));
+    assert!(analysis().trusted_lines >= 3);
+}
+
+#[test]
+fn records_carry_reachability_and_tags() {
+    let r = analysis().records.iter().find(|r| r.src.name == "Slop.lem_bound").unwrap();
+    assert!(r.reachable);
+    assert_eq!(r.paper_tag, Some(("Lemma".into(), "lem:bound".into())));
+    assert!(r.used_by.contains(&"Slop.thm_main".to_string()));
+    let d = analysis().records.iter().find(|r| r.src.name == "Slop.deadLemma").unwrap();
+    assert!(!d.reachable);
+}

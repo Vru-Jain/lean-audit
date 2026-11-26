@@ -4,6 +4,7 @@
 use anyhow::{anyhow, Result};
 use nanoda_lib::env::{Declar, EnvLimit};
 use nanoda_lib::expr::Expr;
+use nanoda_lib::level::Level;
 use nanoda_lib::name::Name;
 use nanoda_lib::tc::TypeChecker;
 use nanoda_lib::util::{Config, ExprPtr, NamePtr, TcCtx};
@@ -36,6 +37,8 @@ pub struct Binder {
     pub name: String,
     pub used: Use,
     pub is_prop: Option<bool>,
+    /// Head constant of the binder's type, e.g. `Slop.StandingHyp` for `(h : StandingHyp)`.
+    pub type_head: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,6 +50,8 @@ pub struct KDecl {
     pub value_consts: BTreeSet<String>,
     pub type_nat_lits: BTreeSet<u64>,
     pub value_size: u64,
+    /// The type ends, after its Pi binders, in `Prop`: a proposition or a predicate.
+    pub returns_prop: bool,
     /// Leading binders of a theorem's type, matched against its proof's leading lambdas.
     pub binders: Vec<Binder>,
 }
@@ -158,7 +163,19 @@ fn summarize<'t, 'p: 't>(ctx: &mut TcCtx<'t, 'p>, names: &mut NameCache<'t>, d: 
         value_consts,
         type_nat_lits,
         value_size,
+        returns_prop: returns_prop(ctx, info.ty),
         binders,
+    }
+}
+
+fn returns_prop<'t, 'p: 't>(ctx: &TcCtx<'t, 'p>, ty: ExprPtr<'t>) -> bool {
+    let mut t = ty;
+    loop {
+        match ctx.read_expr(t) {
+            Expr::Pi { body, .. } => t = body,
+            Expr::Sort { level, .. } => return matches!(ctx.read_level(level), Level::Zero),
+            _ => return false,
+        }
     }
 }
 
@@ -240,7 +257,7 @@ fn binder_uses<'t, 'p: 't>(
     let mut out = Vec::new();
     let mut t = ty;
     let mut v = Some(val);
-    while let Expr::Pi { binder_name, body, .. } = ctx.read_expr(t) {
+    while let Expr::Pi { binder_name, binder_type, body, .. } = ctx.read_expr(t) {
         let used = match v.map(|v| ctx.read_expr(v)) {
             Some(Expr::Lambda { body: vb, .. }) => {
                 v = Some(vb);
@@ -251,7 +268,11 @@ fn binder_uses<'t, 'p: 't>(
                 Use::Unknown
             }
         };
-        out.push(Binder { name: names.get(ctx, binder_name), used, is_prop: None });
+        let type_head = match ctx.read_expr(ctx.unfold_apps_fun(binder_type)) {
+            Expr::Const { name, .. } => Some(names.get(ctx, name)),
+            _ => None,
+        };
+        out.push(Binder { name: names.get(ctx, binder_name), used, is_prop: None, type_head });
         t = body;
     }
     out

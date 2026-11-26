@@ -111,6 +111,8 @@ pub struct DeclRecord {
     /// (kind, label), e.g. ("Lemma", "lem:hubs")
     pub paper_tag: Option<(String, String)>,
     pub binders: Vec<Binder>,
+    /// Constants outside the project that the type mentions (Mathlib, core), for doc links.
+    pub type_externals: Vec<String>,
     pub uses: Vec<String>,
     pub used_by: Vec<String>,
 }

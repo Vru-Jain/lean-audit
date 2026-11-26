@@ -52,3 +52,16 @@ fn nat_lits() {
 fn size() {
     assert!(get("Slop.thm_main").value_size > get("Slop.lem_base").value_size);
 }
+
+#[test]
+fn binder_type_heads() {
+    let b = &get("Slop.prop_standing").binders;
+    assert_eq!(b[0].type_head.as_deref(), Some("Slop.StandingHyp"));
+    assert_eq!(b[1].type_head.as_deref(), Some("Nat"));
+}
+
+#[test]
+fn returns_prop() {
+    assert!(get("Slop.StandingHyp").returns_prop);
+    assert!(!get("Slop.matchy").returns_prop);
+}
