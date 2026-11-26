@@ -3,7 +3,7 @@
 use crate::model::Statement;
 use anyhow::{anyhow, bail, Context, Result};
 use regex::Regex;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
@@ -11,15 +11,75 @@ use unicode_normalization::UnicodeNormalization;
 const KINDS: &str = "Definition|Lemma|Proposition|Theorem|Corollary|Remark";
 const NUM: &str = r"[A-Z]\.\d+|\d+\.\d+";
 
-static HEADER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"^({KINDS}) ({NUM})(?: \(([^)]*)\))?\.(?:\s+(.*))?$")).unwrap());
+/// A title may hold one level of parentheses: "(standard facts on CAT(0) spaces)". One stray symbol may sit
+/// between the title and its period, where the PDF places the radical of a formula on the same line.
+static HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"^({KINDS}) ({NUM})(?: \(((?:[^()]|\([^()]*\))*)\)[^\w\s.]?)?\s?\.(?:\s+(.*))?$")).unwrap()
+});
+/// Lines after which a statement's text has ended: a formalization note, or a subsection heading ("F.2. Windows").
+static TEXT_END: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:Formalization note\.|(?:[A-Z]|\d+)\.\d+\.\s+\p{Lu})").unwrap());
+/// shortcut: a statement's text ends at the next header, "Proof." or a TEXT_END line, else after this many
+/// words; commentary set between a statement and its proof stays attached until then.
+const MAX_STATEMENT_WORDS: usize = 400;
 static DISPLAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(.*?)\s*\(([A-Z]\.\d+)\)\s*$").unwrap());
+/// Some displays come out with the number first: "(F.1) |z, Pz| ≤ ...".
+static DISPLAY_LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\(([A-Z]\.\d+)\)\s+(.+)$").unwrap());
 static CITE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"\b({KINDS})s?\s+((?:{NUM})(?:(?:,\s*and\s+|,\s*|\s+and\s+)(?:{NUM}))*)")).unwrap()
 });
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(NUM).unwrap());
 static INTEGER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d+\b").unwrap());
 static LEAN_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z][\w.']*_[\w.']*$").unwrap());
+
+/// A run of text on a page, in PDF coordinates (`y` grows upward).
+pub struct Span {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub size: f32,
+}
+
+/// The page's lines in reading order. pdf_oxide's own text keeps content-stream order, which on this kind of
+/// paper puts a statement's second line before its header. Runs whose vertical centres lie within half an em of
+/// the line's largest run share a line (so sub- and superscripts stay on theirs); lines go top to bottom, runs
+/// left to right, with a space where the gap is wider than 0.15 em.
+pub fn page_text(mut spans: Vec<Span>) -> String {
+    let mid = |s: &Span| s.y + s.height / 2.0;
+    spans.retain(|s| !s.text.trim().is_empty());
+    spans.sort_by(|a, b| mid(b).total_cmp(&mid(a)));
+    let mut lines: Vec<(f32, f32, Vec<Span>)> = Vec::new();
+    for s in spans {
+        let m = mid(&s);
+        match lines.last_mut() {
+            Some((c, size, l)) if (*c - m).abs() <= 0.5 * size.max(s.size) => {
+                if s.size > *size {
+                    (*c, *size) = (m, s.size);
+                }
+                l.push(s);
+            }
+            _ => lines.push((m, s.size, vec![s])),
+        }
+    }
+    let mut out = String::new();
+    for (_, _, mut l) in lines {
+        l.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let mut line = String::new();
+        let mut end: Option<f32> = None;
+        for s in l {
+            if end.is_some_and(|e| s.x - e > 0.15 * s.size) && !line.ends_with(' ') {
+                line.push(' ');
+            }
+            line.push_str(&s.text);
+            end = Some(s.x + s.width);
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out
+}
 
 pub fn read_pages(pdf: Option<&Path>, text: Option<&Path>) -> Result<Vec<String>> {
     if let Some(t) = text {
@@ -31,7 +91,24 @@ pub fn read_pages(pdf: Option<&Path>, text: Option<&Path>) -> Result<Vec<String>
         let read = std::panic::catch_unwind(|| -> Result<Vec<String>> {
             let doc = pdf_oxide::PdfDocument::open(p).map_err(|e| anyhow!("{e}"))?;
             let n = doc.page_count().map_err(|e| anyhow!("{e}"))?;
-            (0..n).map(|i| doc.extract_text(i).map_err(|e| anyhow!("page {}: {e}", i + 1))).collect()
+            (0..n)
+                .map(|i| {
+                    let spans = doc.extract_spans(i).map_err(|e| anyhow!("page {}: {e}", i + 1))?;
+                    Ok(page_text(
+                        spans
+                            .into_iter()
+                            .map(|s| Span {
+                                text: s.text,
+                                x: s.bbox.x,
+                                y: s.bbox.y,
+                                width: s.bbox.width,
+                                height: s.bbox.height,
+                                size: s.font_size,
+                            })
+                            .collect(),
+                    ))
+                })
+                .collect()
         });
         return match read {
             Ok(r) => {
@@ -47,7 +124,34 @@ pub fn read_pages(pdf: Option<&Path>, text: Option<&Path>) -> Result<Vec<String>
 /// whitespace.
 pub fn normalize_text(s: &str) -> String {
     let lines: Vec<&str> = s.lines().collect();
-    join_lines(&lines).nfkc().collect::<String>().to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
+    slash_after_base(&join_lines(&lines))
+        .nfkc()
+        .collect::<String>()
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// PDFs draw "≠" as a long solidus (U+0338) followed by "="; a solidus that opens a word moves after the
+/// character it overlays, so NFKC composes the pair.
+fn slash_after_base(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut pending = false;
+    let mut prev = ' ';
+    for c in s.chars() {
+        if c == '\u{338}' && prev.is_whitespace() {
+            pending = true;
+            continue;
+        }
+        out.push(c);
+        if pending {
+            out.push('\u{338}');
+            pending = false;
+        }
+        prev = c;
+    }
+    out
 }
 
 fn join_lines(lines: &[&str]) -> String {
@@ -100,12 +204,17 @@ struct Draft<'a> {
     text: Vec<&'a str>,
     proof: Vec<&'a str>,
     in_proof: bool,
+    text_closed: bool,
+    proof_closed: bool,
 }
 
 impl Draft<'_> {
     fn finish(self) -> Statement {
         let mut st = self.st;
         st.text = join_lines(&self.text);
+        if st.text.split_whitespace().nth(MAX_STATEMENT_WORDS).is_some() {
+            st.text = st.text.split_whitespace().take(MAX_STATEMENT_WORDS).collect::<Vec<_>>().join(" ");
+        }
         st.proof = join_lines(&self.proof);
         st.cites = cites_in(&st.proof);
         if st.kind != "Display" {
@@ -136,13 +245,15 @@ pub fn parse_statements(pages: &[String], answer_key_appendix: &str) -> Vec<Stat
     let stop = format!("Appendix {answer_key_appendix}.");
     let mut out = Vec::new();
     let mut cur: Option<Draft> = None;
+    // A statement is printed once; a later line that looks like its header is a reference that wrapped.
+    let mut seen = HashSet::new();
     'pages: for (i, page) in pages.iter().enumerate() {
         for line in strip_running_head(i + 1, page) {
             let t = line.trim();
             if t.starts_with(&stop) {
                 break 'pages;
             }
-            if let Some(h) = HEADER.captures(t) {
+            if let Some(h) = HEADER.captures(t).filter(|h| seen.insert(format!("{} {}", &h[1], &h[2]))) {
                 if let Some(d) = cur.take() {
                     let slot = d.slot;
                     out[slot] = d.finish();
@@ -157,22 +268,45 @@ pub fn parse_statements(pages: &[String], answer_key_appendix: &str) -> Vec<Stat
                 }
                 let rest = h.get(4).map_or("", |m| m.as_str());
                 out.push(st.clone());
-                cur = Some(Draft { slot: out.len() - 1, st, text: vec![rest], proof: Vec::new(), in_proof: false });
+                cur = Some(Draft {
+                    slot: out.len() - 1,
+                    st,
+                    text: vec![rest],
+                    proof: Vec::new(),
+                    in_proof: false,
+                    text_closed: false,
+                    proof_closed: false,
+                });
                 continue;
             }
             if let Some(d) = cur.as_mut() {
-                if let Some(rest) = t.strip_prefix("Proof.") {
+                let proof_line = t.strip_prefix("Proof.").filter(|_| !d.in_proof);
+                if proof_line.is_some() || (d.in_proof && !d.proof_closed) {
                     d.in_proof = true;
-                    d.proof.push(rest);
-                } else if d.in_proof {
-                    d.proof.push(line);
-                } else {
-                    d.text.push(line);
+                    let l = proof_line.unwrap_or(line);
+                    // The end mark closes the proof; prose after it belongs to no statement.
+                    match l.find('□') {
+                        Some(e) => {
+                            d.proof.push(&l[..e]);
+                            d.proof_closed = true;
+                        }
+                        None => d.proof.push(l),
+                    }
+                } else if !d.in_proof && !d.text_closed {
+                    if TEXT_END.is_match(t) {
+                        d.text_closed = true;
+                    } else {
+                        d.text.push(line);
+                    }
                 }
             }
-            if let Some(m) = DISPLAY.captures(t) {
-                let mut st = statement("Display", &m[2], i as u32 + 1);
-                st.text = m[1].trim().to_string();
+            let display = DISPLAY
+                .captures(t)
+                .map(|m| (m[2].to_string(), m[1].trim().to_string()))
+                .or_else(|| DISPLAY_LEAD.captures(t).map(|m| (m[1].to_string(), m[2].trim().to_string())));
+            if let Some((number, text)) = display.filter(|(n, _)| seen.insert(format!("Display ({n})"))) {
+                let mut st = statement("Display", &number, i as u32 + 1);
+                st.text = text;
                 out.push(st);
             }
         }

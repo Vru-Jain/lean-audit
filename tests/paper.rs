@@ -1,5 +1,5 @@
 use lean_audit::model::Statement;
-use lean_audit::paper::{normalize_text, parse_statements, read_pages};
+use lean_audit::paper::{normalize_text, page_text, parse_statements, read_pages, Span};
 use std::path::Path;
 
 fn fixture() -> Vec<Statement> {
@@ -74,6 +74,72 @@ fn numbered_displays_are_statements() {
 fn normalization() {
     assert_eq!(normalize_text("Corol-\nlary 𝑚 ﬁ"), "corollary m fi");
     assert_eq!(normalize_text("  Two\n  lines  "), "two lines");
+    assert_eq!(normalize_text("Let 2 \u{338}= 0"), "let 2 ≠ 0", "PDFs set the slash before the sign");
+}
+
+fn span(text: &str, x: f32, y: f32, width: f32) -> Span {
+    Span { text: text.into(), x, y, width, height: 10.0, size: 10.0 }
+}
+
+#[test]
+fn lines_are_rebuilt_from_positions() {
+    // Content-stream order is not reading order; "2" is a superscript 3 pt above its line.
+    let spans = vec![
+        span("second line", 72.0, 700.0, 50.0),
+        span("x", 72.0, 714.0, 5.0),
+        span("2", 77.5, 717.0, 3.0),
+        span("is first.", 84.0, 714.0, 40.0),
+    ];
+    assert_eq!(page_text(spans), "x2 is first.\nsecond line\n");
+}
+
+#[test]
+fn a_repeated_header_is_a_reference() {
+    let pages = vec!["Lemma B.1. Real.\nProof. Uses\nLemma B.1. again.\n".to_string()];
+    let st = parse_statements(&pages, "Q");
+    assert_eq!(st.len(), 1);
+    assert!(st[0].proof.contains("again"), "{}", st[0].proof);
+}
+
+#[test]
+fn titles_may_contain_parentheses() {
+    let pages = vec!["Lemma C.4 (standard facts on CAT(0) spaces). Let Y be a space.\n".to_string()];
+    let st = parse_statements(&pages, "Q");
+    assert_eq!(st[0].id, "Lemma C.4");
+    assert_eq!(st[0].title.as_deref(), Some("standard facts on CAT(0) spaces"));
+    assert_eq!(st[0].text, "Let Y be a space.");
+}
+
+#[test]
+fn statement_text_stops_at_notes_headings_and_a_word_cap() {
+    let pages = vec!["Theorem B.1. Claim.\nFormalization note. Lean differs.\nProof. Done.\n".to_string()];
+    let st = parse_statements(&pages, "Q");
+    assert_eq!(st[0].text, "Claim.");
+    assert_eq!(st[0].proof, "Done.");
+    let pages = vec!["Theorem B.1. Claim.\nB.2. Next part. Prose.\n".to_string()];
+    assert_eq!(parse_statements(&pages, "Q")[0].text, "Claim.");
+    let pages = vec![format!("Theorem B.1. {}\n", "word ".repeat(450))];
+    assert_eq!(parse_statements(&pages, "Q")[0].text.split_whitespace().count(), 400);
+}
+
+#[test]
+fn a_stray_symbol_before_the_header_period_is_tolerated() {
+    // The radical of a formula on the same line can be placed after the title.
+    let pages = vec!["Lemma B.1 (number of symbols)√ . There is k.\n".to_string()];
+    let st = parse_statements(&pages, "Q");
+    assert_eq!((st[0].id.as_str(), st[0].text.as_str()), ("Lemma B.1", "There is k."));
+}
+
+#[test]
+fn display_numbers_may_lead_the_line() {
+    let pages = vec!["Lemma B.1. Text.\nProof. We have\n(F.1) |z| ≤ C(n).\nso done.\n".to_string()];
+    assert_eq!(get(&parse_statements(&pages, "Q"), "Display (F.1)").text, "|z| ≤ C(n).");
+}
+
+#[test]
+fn a_proof_ends_at_its_end_mark() {
+    let pages = vec!["Theorem B.1. Claim.\nProof. By Lemma A.1. □\nLater prose cites Lemma A.2.\n".to_string()];
+    assert_eq!(parse_statements(&pages, "Q")[0].cites, ["Lemma A.1"]);
 }
 
 #[test]
@@ -83,7 +149,12 @@ fn vpvnp_pdf() {
     let st = parse_statements(&read_pages(Some(pdf), None).unwrap(), "Q");
     let numbered = st.iter().filter(|s| s.kind != "Display").count();
     eprintln!("vp-vnp: {numbered} numbered statements, {} displays", st.len() - numbered);
-    assert!(numbered >= 65, "pdf_oxide found 69 headers in a spike, pypdf 72; got {numbered}");
+    assert!(numbered >= 70, "Table 3 numbers 64, the introduction 6 more, plus Remark N.6; got {numbered}");
     assert_eq!(get(&st, "Theorem 1.1").header_lean_name.as_deref(), Some("thm_allfields"));
+    for id in ["Lemma C.4", "Lemma F.2", "Definition G.1", "Display (F.1)"] {
+        get(&st, id);
+    }
+    assert!(get(&st, "Proposition A.5").text.contains("spectral point that respects every triple"));
+    assert!(get(&st, "Definition J.1").text.starts_with("A program"), "{}", get(&st, "Definition J.1").text);
     assert!(st.iter().all(|s| !s.id.contains(" Q.")));
 }
