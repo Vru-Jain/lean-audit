@@ -1,4 +1,5 @@
 pub mod align;
+pub mod bench;
 pub mod cli;
 pub mod graph;
 pub mod hashidx;

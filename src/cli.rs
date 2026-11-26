@@ -63,7 +63,7 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
     let mut flags = lean.flags;
     flags.extend(paper_flags);
     flags.sort_by(|a, b| (a.severity, a.kind, &a.statement, &a.decl).cmp(&(b.severity, b.kind, &b.statement, &b.decl)));
-    let audit = Audit {
+    let mut audit = Audit {
         project: p.clone(),
         decls: lean.records,
         statements,
@@ -77,6 +77,9 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
         library,
         bench: None,
     };
+    if let Some(key) = &a.answer_key {
+        audit.bench = Some(crate::bench::score(&audit, key)?);
+    }
     let path = audit_path(&p);
     std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(&path, serde_json::to_string_pretty(&audit)?).with_context(|| format!("writing {}", path.display()))?;

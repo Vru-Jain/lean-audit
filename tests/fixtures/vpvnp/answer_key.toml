@@ -1,0 +1,546 @@
+# Answer key transcribed from Appendix Q of "VP ≠ VNP over every field" (anthropics/formal-math, vp-vnp/paper.pdf,
+# pp. 66-70). Appendix Q was written by the same AI authors as the proof; a disagreement with the tool is
+# adjudicated, not assumed to be a tool error.
+#
+# check: which mechanical check could catch the claim.
+#   constant | standing_hypothesis | universe | route | no_counterpart | dead_code | none
+# A claim with check = "none" is outside the tool's reach (semantic) and is listed, not scored.
+
+off_route = ["Theorem L.2", "Corollary L.3", "Proposition E.5", "Theorem E.6"]
+
+# Table 3. Lean names without the "Paper." prefix, as printed.
+[[table3]]
+statement = "Definition A.1"
+lean = ["def_spectral", "def_spectral_congr"]
+[[table3]]
+statement = "Lemma A.2"
+lean = ["lem_exponents"]
+[[table3]]
+statement = "Lemma A.3"
+lean = ["lem_hubs", "lem_hubs_further"]
+[[table3]]
+statement = "Definition A.4"
+lean = ["def_price"]
+[[table3]]
+statement = "Proposition A.5"
+lean = ["prop_gauge"]
+[[table3]]
+statement = "Theorem A.6"
+lean = ["thm_duality"]
+[[table3]]
+statement = "Proposition A.7"
+lean = ["prop_extend"]
+[[table3]]
+statement = "Proposition A.8"
+lean = ["prop_random"]
+[[table3]]
+statement = "Lemma B.1"
+lean = ["lem_count"]
+[[table3]]
+statement = "Proposition B.2"
+lean = ["prop_identity"]
+[[table3]]
+statement = "Proposition B.3"
+lean = ["prop_crossing", "eq_Q"]
+[[table3]]
+statement = "Display (B.2)"
+lean = ["eq_Q"]
+[[table3]]
+statement = "Theorem C.1"
+lean = ["thm_cn"]
+[[table3]]
+statement = "Lemma C.2"
+lean = ["lem_means"]
+[[table3]]
+statement = "Proposition C.3"
+lean = ["prop_space"]
+[[table3]]
+statement = "Lemma C.4"
+lean = ["lem_toolkit", "lem_toolkit_a", "lem_toolkit_b", "lem_toolkit_c", "lem_toolkit_d", "lem_toolkit_e", "lem_toolkit_f", "lem_toolkit_c_minimizer"]
+[[table3]]
+statement = "Definition D.1"
+lean = ["def_cases"]
+[[table3]]
+statement = "Theorem D.2"
+lean = ["thm_alt"]
+[[table3]]
+statement = "Proposition E.1"
+lean = ["prop_grid"]
+[[table3]]
+statement = "Corollary E.2"
+lean = ["cor_clauses"]
+[[table3]]
+statement = "Lemma E.3"
+lean = ["lem_fkl_perm", "lem_fkl_perm_printed"]
+[[table3]]
+statement = "Lemma E.4"
+lean = ["lem_balanced"]
+[[table3]]
+statement = "Proposition E.5"
+lean = ["prop_flat_lower", "prop_flat_lower_printed"]
+[[table3]]
+statement = "Theorem E.6"
+lean = ["thm_flat_simple"]
+[[table3]]
+statement = "Lemma E.7"
+lean = ["lem_few"]
+[[table3]]
+statement = "Lemma E.8"
+lean = ["lem_convex"]
+[[table3]]
+statement = "Proposition E.9"
+lean = ["prop_cube"]
+[[table3]]
+statement = "Proposition E.10"
+lean = ["prop_flat_rate", "prop_flat_rate_printed"]
+[[table3]]
+statement = "Theorem E.11"
+lean = ["thm_flat_rate"]
+[[table3]]
+statement = "Lemma F.1"
+lean = ["lem_growth"]
+[[table3]]
+statement = "Lemma F.2"
+lean = ["lem_words"]
+[[table3]]
+statement = "Lemma F.3"
+lean = ["lem_first"]
+[[table3]]
+statement = "Display (F.1)"
+lean = ["eq_window", "projection_nearest"]
+[[table3]]
+statement = "Lemma F.4"
+lean = ["lem_tele"]
+[[table3]]
+statement = "Lemma F.5"
+lean = ["lem_angle"]
+[[table3]]
+statement = "Theorem F.6"
+lean = ["thm_poincare"]
+[[table3]]
+statement = "Definition G.1"
+lean = ["def_law"]
+[[table3]]
+statement = "Theorem G.2"
+lean = ["thm_laws"]
+[[table3]]
+statement = "Proposition H.1"
+lean = ["prop_tower", "prop_tower_representatives"]
+[[table3]]
+statement = "Theorem H.2"
+lean = ["thm_tree", "thm_tree_good"]
+[[table3]]
+statement = "Proposition I.1"
+lean = ["prop_universal"]
+[[table3]]
+statement = "Lemma I.2"
+lean = ["lem_runnet"]
+[[table3]]
+statement = "Definition J.1"
+lean = ["def_cut"]
+[[table3]]
+statement = "Proposition J.2"
+lean = ["prop_pieces", "prop_pieces_identity"]
+[[table3]]
+statement = "Theorem J.3"
+lean = ["thm_onecut"]
+[[table3]]
+statement = "Theorem J.4"
+lean = ["thm_cut", "exists_setting"]
+[[table3]]
+statement = "Definition K.1"
+lean = ["def_acc"]
+[[table3]]
+statement = "Lemma K.2"
+lean = ["lem_lowdeg"]
+[[table3]]
+statement = "Lemma K.3"
+lean = ["lem_circuit", "lem_circuit_perm"]
+[[table3]]
+statement = "Lemma K.4"
+lean = ["lem_postpone"]
+[[table3]]
+statement = "Proposition K.5"
+lean = ["prop_next", "scales_setting"]
+[[table3]]
+statement = "Theorem K.6"
+lean = ["thm_noacc", "scales_setting"]
+[[table3]]
+statement = "Theorem K.7"
+lean = ["thm_contracting"]
+[[table3]]
+statement = "Theorem L.1"
+lean = ["thm_main", "thm_main_form"]
+[[table3]]
+statement = "Theorem L.2"
+lean = ["thm_simple"]
+[[table3]]
+statement = "Corollary L.3"
+lean = ["cor_classes"]
+[[table3]]
+statement = "Lemma M.1"
+lean = ["lem_transfer"]
+[[table3]]
+statement = "Proposition M.2"
+lean = ["prop_hc_grid", "cor_clauses_hc"]
+[[table3]]
+statement = "Theorem M.3"
+lean = ["thm_allfields"]
+[[table3]]
+statement = "Corollary M.4"
+lean = ["cor_allclasses"]
+[[table3]]
+statement = "Definition N.1"
+lean = ["def_approx"]
+[[table3]]
+statement = "Lemma N.2"
+lean = ["lem_transfer_approx"]
+[[table3]]
+statement = "Lemma N.3"
+lean = ["lem_few_approx"]
+[[table3]]
+statement = "Proposition N.4"
+lean = ["prop_approx_acc", "prop_approx_acc_setting"]
+[[table3]]
+statement = "Theorem N.5"
+lean = ["thm_approx"]
+
+# Q.2 / "Not in Lean"
+[[difference]]
+id = "D01"
+text = "Remark N.6 has no Lean theorem."
+statements = ["Remark N.6"]
+catchable = true
+check = "no_counterpart"
+
+# Q.3 preamble
+[[difference]]
+id = "D02"
+text = "Paper. theorems are stated for fields in the lowest universe (except the given field of M.3, N.5, M.4, N.1, M.1, N.2)."
+statements = []
+catchable = true
+check = "universe"
+[[difference]]
+id = "D03"
+text = "Lean does not identify equivalent tensors; def_spectral_congr shows spectral points respect the identifications."
+statements = ["Definition A.1"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D04"
+text = "Lean writes the standing hypotheses out; some theorems hold for every field or under weaker hypotheses."
+statements = []
+catchable = false
+check = "none"
+
+# Q.3 Statements
+[[difference]]
+id = "D05"
+text = "The numbers C, a and alpha are natural numbers."
+statements = []
+catchable = false
+check = "none"
+[[difference]]
+id = "D06"
+text = "Statement.lean defines circuits, VP and VNP over commutative semirings."
+statements = []
+catchable = false
+check = "none"
+[[difference]]
+id = "D07"
+text = "The permanent is written with x_{sigma(i),i} where Section 1 has x_{i,sigma(i)}."
+statements = []
+catchable = false
+check = "none"
+[[difference]]
+id = "D08"
+text = "The projection to the fixed points of a window is the barycenter of the orbit (projection_nearest)."
+statements = ["Display (F.1)"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D09"
+text = "In the proof of Theorem F.6 the space of functions carries the sum where the text has the mean."
+statements = ["Theorem F.6"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D10"
+text = "Lemma F.3 is stated for explicit numbers (kappa) that are not those of the printed proof; C(n) in (F.1), F.4, F.5 uses them."
+statements = ["Lemma F.3", "Lemma F.4", "Lemma F.5"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D11"
+text = "The families of tensors in Theorem A.6 and of maps in Proposition A.7 are indexed by any finite set."
+statements = ["Theorem A.6", "Proposition A.7"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D12"
+text = "Variables of f_{k,l} are indexed by k strings; the _printed theorems state E.3, E.5, E.10 for the printed polynomial."
+statements = ["Lemma E.3", "Proposition E.5", "Proposition E.10"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D13"
+text = "Lemma A.3 is proved in a stronger or more general form (lem_hubs, lem_hubs_further)."
+statements = ["Lemma A.3"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D14"
+text = "Proposition B.2 is proved without the assumption that Sigma_1 and Sigma_2 are nonempty."
+statements = ["Proposition B.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D15"
+text = "Lemma E.4 is proved over every commutative semiring."
+statements = ["Lemma E.4"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D16"
+text = "Lemmas E.7 and N.3 are proved whenever t is covered by T_1..T_J."
+statements = ["Lemma E.7", "Lemma N.3"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D17"
+text = "Lemma F.1 is proved without s^2 < mu and also for r = 0."
+statements = ["Lemma F.1"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D18"
+text = "Lemma F.2 is proved without 1 <= k < n and xi, omega != 0."
+statements = ["Lemma F.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D19"
+text = "Lemma I.2 is proved in a stronger or more general form."
+statements = ["Lemma I.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D20"
+text = "Lemma K.3 is proved for every family complete for grid sums and for every H >= 32."
+statements = ["Lemma K.3"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D21"
+text = "Lemmas M.1 and N.2 are proved with any algebraically closed field of characteristic p in place of K."
+statements = ["Lemma M.1", "Lemma N.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D22"
+text = "The flat bound for approximating circuits has 14 where Proposition E.10 has 16."
+statements = ["Proposition E.10", "Lemma N.3", "Proposition N.4"]
+catchable = true
+check = "constant"
+[[difference]]
+id = "D23"
+text = "Laws may have any finite sets of elements, slots and channels, and record that channels connect elements."
+statements = ["Definition G.1"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D24"
+text = "Theorem G.2's Lean form also states the choices of Section G (u, C0, C0', C1) and asserts (a), (b) for every suitable h."
+statements = ["Theorem G.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D25"
+text = "That the channels are the edges, each once, is stated by no theorem."
+statements = ["Theorem G.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D26"
+text = "def_law lists only three of the fields of the structure, in one direction."
+statements = ["Definition G.1"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D27"
+text = "In Proposition H.1, V0 is only stated to have as many elements as G_n; bijectivity on cosets is equivariance and freeness; cosets given by representatives."
+statements = ["Proposition H.1"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D28"
+text = "Lean states Proposition H.1 for every h >= 3 and every n >= 0."
+statements = ["Proposition H.1"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D29"
+text = "Theorem H.2 and Proposition J.2 state their clauses as fields of structures; relays are laws; the value of a tree is not restated as a network value."
+statements = ["Theorem H.2", "Proposition J.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D30"
+text = "Proposition J.2: outcomes range below a bound in the data (U1); goodness tested with the integer floor(2 C1 a1^2) (thm_tree_good)."
+statements = ["Proposition J.2", "Theorem H.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D31"
+text = "Proposition J.2 is proved without the bound on lg T and counts every copy ever held and the zeros in slots."
+statements = ["Proposition J.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D32"
+text = "Theorem H.2 has the laws as explicit standing hypotheses."
+statements = ["Theorem H.2"]
+catchable = true
+check = "standing_hypothesis"
+[[difference]]
+id = "D33"
+text = "Proposition J.2 has the laws as explicit standing hypotheses."
+statements = ["Proposition J.2"]
+catchable = true
+check = "standing_hypothesis"
+[[difference]]
+id = "D34"
+text = "Theorem J.3 has the laws and the generators of A as explicit standing hypotheses."
+statements = ["Theorem J.3"]
+catchable = true
+check = "standing_hypothesis"
+[[difference]]
+id = "D35"
+text = "Theorem J.4 has the laws and the generators of A as explicit standing hypotheses."
+statements = ["Theorem J.4"]
+catchable = true
+check = "standing_hypothesis"
+[[difference]]
+id = "D36"
+text = "The quotients in the bounds of Theorems J.3 and J.4 are rounded down in Lean."
+statements = ["Theorem J.3", "Theorem J.4"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D37"
+text = "Proposition K.5 takes the conclusion of Theorem J.4 as a hypothesis (CutHyp)."
+statements = ["Proposition K.5"]
+catchable = true
+check = "standing_hypothesis"
+[[difference]]
+id = "D38"
+text = "Theorem K.6 takes the conclusion of Theorem J.4 as a hypothesis (CutHyp)."
+statements = ["Theorem K.6"]
+catchable = true
+check = "standing_hypothesis"
+[[difference]]
+id = "D39"
+text = "Proposition N.4 takes the conclusion of Theorem J.4 as a hypothesis (CutHyp)."
+statements = ["Proposition N.4"]
+catchable = true
+check = "standing_hypothesis"
+[[difference]]
+id = "D40"
+text = "In Section C Lean fixes Mathlib's hyperfilter and counts prices W_n from n = 0; Lemma C.2 also asserts the limit exists."
+statements = ["Lemma C.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D41"
+text = "In Proposition M.2 Lean has HC_0 = 1."
+statements = ["Proposition M.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D42"
+text = "def_approx states only the second sentence of Definition N.1; the last sentence is Paper.VPBar."
+statements = ["Definition N.1"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D43"
+text = "In Section I.1 Lean reads a pair's construct from the length of its first component as a list."
+statements = ["Proposition I.1"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D44"
+text = "In Proposition I.1 that the two symbols differ is a separate theorem (universal_symbols_ne)."
+statements = ["Proposition I.1"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D45"
+text = "Lemma K.2 is stated for a fixed alphabet with explicit constants; halting only for |z| < n."
+statements = ["Lemma K.2"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D46"
+text = "In Lemma K.3, lem_circuit_phi states what is used of Phi, not that it equals the printed sum."
+statements = ["Lemma K.3"]
+catchable = false
+check = "none"
+[[difference]]
+id = "D47"
+text = "Lean comments are informal; some say a little more than the step that they name proves."
+statements = []
+catchable = false
+check = "none"
+
+# Routes of proof
+[[route]]
+id = "R01"
+text = "In K.5, K.6 and N.4 some printed references are to definitions or enter as standing hypotheses."
+statements = ["Proposition K.5", "Theorem K.6", "Proposition N.4"]
+catchable = true
+[[route]]
+id = "R02"
+text = "K.3, M.3 and N.5 use the general forms for families complete for grid sums; E.2 and the permanent statements are instances."
+statements = ["Lemma K.3", "Theorem M.3", "Theorem N.5"]
+catchable = true
+[[route]]
+id = "R03"
+text = "Proposition E.10 uses the step prop_flat_lower_sum of the proof of E.5, not the proposition."
+statements = ["Proposition E.10"]
+catchable = true
+[[route]]
+id = "R04"
+text = "Lemma N.2 repeats the argument of Lemma M.1 on coefficients."
+statements = ["Lemma N.2"]
+catchable = true
+[[route]]
+id = "R05"
+text = "Theorem N.5 does not cite K.3, K.7, M.3; it uses thm_allfields_exceeds and approximate analogues."
+statements = ["Theorem N.5"]
+catchable = true
+[[route]]
+id = "R06"
+text = "Of Lemma A.2 only the pseudometric clauses are used; the power law and d <= 1 come from named parts; the tree bound is used nowhere."
+statements = ["Lemma A.2"]
+catchable = true
+[[route]]
+id = "R07"
+text = "The clause of Lemma K.4 on the size is never cited and is proved again where needed."
+statements = ["Lemma K.4"]
+catchable = true
+[[route]]
+id = "R08"
+text = "Part (d) of Lemma C.4 is redundant where it is used."
+statements = ["Lemma C.4"]
+catchable = false
+[[route]]
+id = "R09"
+text = "The form of the constants in Lemma N.2 is derived again in the proof of Theorem N.5."
+statements = ["Lemma N.2", "Theorem N.5"]
+catchable = false
+[[route]]
+id = "R10"
+text = "Theorem H.2 uses parts (a) and (b) of Proposition H.1 through the named theorems that also prove it."
+statements = ["Proposition H.1"]
+catchable = true
