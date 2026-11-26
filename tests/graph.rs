@@ -1,7 +1,27 @@
-use lean_audit::graph::{analyze_lean, LeanAnalysis};
+use lean_audit::graph::{analyze_lean, paper_tag, LeanAnalysis};
 use lean_audit::hashidx::index_theorem_types;
 use lean_audit::kernel::load_export;
-use lean_audit::model::{Flag, FlagKind};
+use lean_audit::model::{Flag, FlagKind, TagRole};
+
+#[test]
+fn paper_tags_in_the_forms_vpvnp_uses() {
+    let t = |doc: &str| {
+        let t = paper_tag(Some(doc)).unwrap();
+        (t.role, t.refers_to.map(|(k, l)| format!("{k} {l}")))
+    };
+    let s = |x: &str| Some(x.to_string());
+    assert_eq!(t("**Paper: Lemma lem:toolkit (a).** \"(a) For x\""), (TagRole::Statement, s("Lemma lem:toolkit")));
+    assert_eq!(t("**Paper: Proposition prop:tower(b).**"), (TagRole::Statement, s("Proposition prop:tower")));
+    assert_eq!(t("**Paper: Lemma lem:fkl-perm**"), (TagRole::Statement, s("Lemma lem:fkl-perm")));
+    assert_eq!(t("**Paper: Lemma A.1.**"), (TagRole::Statement, s("Lemma A.1")));
+    assert_eq!(t("**Paper: display eq:Q.**"), (TagRole::Statement, s("Display eq:Q")));
+    assert_eq!(t("**Paper: Theorem thm:cut, composition of cuts.**"), (TagRole::Part, s("Theorem thm:cut")));
+    assert_eq!(t("**Paper: proof of Lemma lem:circuit, the names.**"), (TagRole::Proof, s("Lemma lem:circuit")));
+    assert_eq!(t("**Paper: Units.**"), (TagRole::Other, None));
+    assert_eq!(t("**Paper: the definition of an approximate accelerator.**"), (TagRole::Other, None));
+    assert_eq!(paper_tag(Some("**Paper: Units.**")).unwrap().text, "Units.");
+    assert!(paper_tag(Some("A plain docstring.")).is_none());
+}
 use lean_audit::project::load_project;
 use lean_audit::source::read_project_decls;
 use std::path::Path;
@@ -97,7 +117,8 @@ fn trusted_surface() {
 fn records_carry_reachability_and_tags() {
     let r = analysis().records.iter().find(|r| r.src.name == "Slop.lem_bound").unwrap();
     assert!(r.reachable);
-    assert_eq!(r.paper_tag, Some(("Lemma".into(), "lem:bound".into())));
+    let tag = r.paper_tag.as_ref().unwrap();
+    assert_eq!((tag.role, tag.refers_to.clone()), (TagRole::Statement, Some(("Lemma".into(), "lem:bound".into()))));
     assert!(r.used_by.contains(&"Slop.thm_main".to_string()));
     let d = analysis().records.iter().find(|r| r.src.name == "Slop.deadLemma").unwrap();
     assert!(!d.reachable);

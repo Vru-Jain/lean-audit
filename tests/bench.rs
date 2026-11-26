@@ -35,6 +35,7 @@ fn row(statement: &str, lean: &[&str]) -> AlignRow {
         lean: lean.iter().map(|s| s.to_string()).collect(),
         method: "header".into(),
         score: 1.0,
+        parts: vec![],
     }
 }
 

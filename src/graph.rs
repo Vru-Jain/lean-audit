@@ -2,10 +2,12 @@
 //! surface, the route between Paper-tagged theorems, and the Lean-side flags.
 
 use crate::kernel::{DeclKind, KDecl, Use};
-use crate::model::{DeclRecord, Flag, FlagKind};
+use crate::model::{DeclRecord, Flag, FlagKind, PaperTag, TagRole};
 use crate::project::ProjectInfo;
 use crate::source::{normalize_decl_name, project_imports, SrcDecl};
+use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone)]
 pub struct LeanAnalysis {
@@ -24,11 +26,32 @@ pub const DEFAULT_PAPER_NAMESPACE: &str = "Paper.";
 const LARGE_PROOF_FLOOR: u64 = 5_000;
 
 /// `(kind, label)` from a docstring starting `**Paper: <Kind> <label>.**`.
-pub fn paper_tag(docstring: Option<&str>) -> Option<(String, String)> {
+/// "<Kind> <label>", then an optional part letter "(a)" and an optional ", <which piece>".
+static TAG_REF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(Definition|Lemma|Proposition|Theorem|Corollary|Remark|Display) (\S+?)(?:\s*\([a-z]\))?(,.*)?$")
+        .unwrap()
+});
+
+/// Reads a `**Paper: ...**` tag: "Lemma lem:hubs.", "Lemma lem:toolkit (a).", "Theorem thm:cut, composition of
+/// cuts.", "proof of Lemma lem:circuit, the names.", "display eq:Q.", or free text such as "Units.".
+pub fn paper_tag(docstring: Option<&str>) -> Option<PaperTag> {
     let rest = docstring?.trim_start().strip_prefix("**Paper: ")?;
-    let (kind, rest) = rest.split_once(' ')?;
-    let label = rest.split(".**").next()?.split_whitespace().next()?.trim_end_matches(',');
-    Some((kind.to_string(), label.to_string()))
+    let text = rest.split("**").next()?.trim().to_string();
+    let body = text.trim_end_matches('.').trim();
+    let (role, body) = match body.strip_prefix("proof of ") {
+        Some(b) => (TagRole::Proof, b),
+        None => (TagRole::Statement, body),
+    };
+    let target = TAG_REF.captures(body).map(|c| {
+        let kind = c[1].to_lowercase();
+        let kind = format!("{}{}", kind[..1].to_uppercase(), &kind[1..]);
+        let role = if role == TagRole::Statement && c.get(3).is_some() { TagRole::Part } else { role };
+        (role, (kind, c[2].to_string()))
+    });
+    Some(match target {
+        Some((role, refers_to)) => PaperTag { text, role, refers_to: Some(refers_to) },
+        None => PaperTag { text, role: TagRole::Other, refers_to: None },
+    })
 }
 
 /// The declaration's source lines, as written.
@@ -171,7 +194,7 @@ pub fn analyze_lean(
     }
 
     // Paper tags.
-    let tags: HashMap<&str, (String, String)> =
+    let tags: HashMap<&str, PaperTag> =
         s.iter().filter_map(|d| paper_tag(d.docstring.as_deref()).map(|t| (d.name.as_str(), t))).collect();
     let is_tagged =
         |plain: &str| tags.contains_key(plain) || (!paper_namespace.is_empty() && plain.starts_with(paper_namespace));

@@ -1,6 +1,6 @@
 //! The analyze pipeline and the run summary.
 
-use crate::align::{align, paper_checks};
+use crate::align::{align, paper_checks, scope_flags};
 use crate::graph::{analyze_lean, DEFAULT_PAPER_NAMESPACE};
 use crate::hashidx::{index_theorem_types, read_index};
 use crate::kernel::{load_export, recheck_export};
@@ -64,6 +64,7 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
 
     let mut flags = lean.flags;
     flags.extend(paper_flags);
+    scope_flags(&mut flags, &alignment, &p.roots);
     flags.sort_by(|a, b| (a.severity, a.kind, &a.statement, &a.decl).cmp(&(b.severity, b.kind, &b.statement, &b.decl)));
     let mut audit = Audit {
         project: p.clone(),

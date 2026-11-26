@@ -396,6 +396,12 @@ impl<'a> View<'a> {
                             Some(r) => { @for l in &r.lean { (self.lean_block(l)) } }
                             None => p.none.sev-High { "No Lean counterpart" },
                         }
+                        @if let Some(r) = row.filter(|r| !r.parts.is_empty()) {
+                            details.parts {
+                                summary { "Parts and proof steps (" (r.parts.len()) ")" }
+                                ul { @for p in &r.parts { li { (self.decl_link(p)) } } }
+                            }
+                        }
                         @if row.is_some() && (!s.cites.is_empty() || !lean_uses.is_empty()) {
                             dl.uses {
                                 dt { "Printed proof cites" }

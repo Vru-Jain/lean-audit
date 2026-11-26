@@ -116,3 +116,21 @@ fn unaligned_statements_say_so() {
 fn no_em_dashes_in_tool_text() {
     assert!(!html().contains('—'));
 }
+
+#[test]
+fn statement_parts_are_listed_under_its_declarations() {
+    let dir = PathBuf::from("fixtures/slop");
+    let mut audit = analyze(&AnalyzeArgs {
+        dir: dir.clone(),
+        export: Some("tests/fixtures/slop/export.ndjson".into()),
+        paper_text: Some(dir.join("paper.txt")),
+        ..Default::default()
+    })
+    .unwrap();
+    let row = audit.alignment.iter_mut().find(|r| r.statement == "Lemma A.2").unwrap();
+    row.parts.push("Slop.lem_base".into());
+    let doc = Html::parse_document(&render(&audit));
+    let card = doc.select(&sel(r#"article[data-statement="Lemma A.2"]"#)).next().unwrap();
+    let links: Vec<String> = card.select(&sel("details.parts a.dname")).map(|a| a.text().collect()).collect();
+    assert_eq!(links, ["Slop.lem_base"]);
+}

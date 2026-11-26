@@ -1,18 +1,34 @@
 //! Maps numbered paper statements to Lean declarations, and compares the two sides mechanically: quotes,
 //! constants, and which statements each proof relies on.
+//!
+//! Declarations are grouped by the statement their `**Paper: ...**` tag names. A LaTeX label such as
+//! `lem:hubs` is not printed in the paper, so a group finds its statement through a paper header that names one
+//! of its declarations, a tag that uses the printed number, or the quotes in its docstrings.
 
-use crate::model::{AlignRow, DeclRecord, Flag, FlagKind, Statement};
+use crate::model::{AlignRow, DeclRecord, Flag, FlagKind, Statement, TagRole};
 use crate::paper::normalize_text;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::Hash;
 
-/// Minimum similarity for a docstring quote to count as the paper's text.
-const MATCH: f64 = 0.85;
+/// A group's best quote must score at least this for the group to align by quote.
+const ALIGN_MIN: f64 = 0.5;
+/// Statements within this of the best score tie with it.
+const TIE: f64 = 0.05;
+/// Tied statements whose texts share this much are one statement printed twice (an introduction restating an
+/// appendix theorem), and the group aligns to both.
+const RESTATEMENT: f64 = 0.8;
+/// A declaration's own quote scoring below this against its group's statement is flagged as a misquote.
+const QUOTE_OK: f64 = 0.5;
 
-/// The first quoted passage of a docstring, straight or curly quotes.
+/// The first quoted passage after the tag, straight or curly quotes.
 fn quote_of(doc: &str) -> Option<&str> {
+    let body = match doc.trim_start().strip_prefix("**Paper:") {
+        Some(rest) => rest.split_once("**").map_or("", |(_, b)| b),
+        None => doc,
+    };
     for (open, close) in [('"', '"'), ('“', '”')] {
-        if let Some(s) = doc.find(open) {
-            let rest = &doc[s + open.len_utf8()..];
+        if let Some(s) = body.find(open) {
+            let rest = &body[s + open.len_utf8()..];
             if let Some(e) = rest.find(close) {
                 return Some(&rest[..e]).filter(|q| !q.trim().is_empty());
             }
@@ -21,14 +37,46 @@ fn quote_of(doc: &str) -> Option<&str> {
     None
 }
 
-/// 1.0 when the quote occurs verbatim; otherwise similarity with the statement's opening of the same length,
-/// which tolerates prose the parser attached after the statement.
-fn similarity(quote: &str, text: &str) -> f64 {
-    if text.contains(quote) {
-        return 1.0;
+/// Words of three or more letters of a normalized text; formulas drop out, since the PDF and a docstring render
+/// them differently.
+fn words(t: &str) -> Vec<&str> {
+    t.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| w.len() >= 3).collect()
+}
+
+/// Share of `q`'s items that `t` contains, each item of `t` used once.
+fn share<T: Eq + Hash>(q: &[T], t: &[T]) -> f64 {
+    if q.is_empty() {
+        return 0.0;
     }
-    let prefix: String = text.chars().take(quote.chars().count()).collect();
-    strsim::normalized_levenshtein(quote, &prefix)
+    let mut left: HashMap<&T, usize> = HashMap::new();
+    for x in t {
+        *left.entry(x).or_default() += 1;
+    }
+    let hit = q
+        .iter()
+        .filter(|x| match left.get_mut(x) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                true
+            }
+            _ => false,
+        })
+        .count();
+    hit as f64 / q.len() as f64
+}
+
+/// How much of a normalized quote a normalized text contains: the share of its words averaged with the share of
+/// its word pairs, so that word order separates short quotes.
+fn quote_score(quote: &str, text: &str) -> f64 {
+    let (q, t) = (words(quote), words(text));
+    if q.len() < 2 {
+        return share(&q, &t);
+    }
+    (share(&q, &t) + share(&pairs(&q), &pairs(&t))) / 2.0
+}
+
+fn pairs<'a>(w: &[&'a str]) -> Vec<(&'a str, &'a str)> {
+    w.windows(2).map(|p| (p[0], p[1])).collect()
 }
 
 fn header_matches<'a>(lean_name: &str, records: &'a [DeclRecord]) -> Vec<&'a DeclRecord> {
@@ -36,89 +84,185 @@ fn header_matches<'a>(lean_name: &str, records: &'a [DeclRecord]) -> Vec<&'a Dec
     records.iter().filter(|r| r.src.name == lean_name || r.src.name.ends_with(&suffix)).collect()
 }
 
+fn push_unique(v: &mut Vec<String>, name: &str) {
+    if !v.iter().any(|n| n == name) {
+        v.push(name.to_string());
+    }
+}
+
+/// The row of statement `i`, created with `method` the first time; keeps the best score.
+fn row_for<'a>(
+    rows: &'a mut BTreeMap<usize, AlignRow>,
+    statements: &[Statement],
+    i: usize,
+    method: &str,
+    score: f64,
+) -> &'a mut AlignRow {
+    let r = rows.entry(i).or_insert_with(|| AlignRow {
+        statement: statements[i].id.clone(),
+        lean: Vec::new(),
+        method: method.into(),
+        score,
+        parts: Vec::new(),
+    });
+    r.score = r.score.max(score);
+    r
+}
+
 pub fn align(statements: &[Statement], records: &[DeclRecord]) -> (Vec<AlignRow>, Vec<Flag>) {
     let mut flags = Vec::new();
-    let mut rows: HashMap<&str, AlignRow> = HashMap::new();
-    let mut header_of: HashMap<&str, &str> = HashMap::new();
+    let texts: Vec<String> = statements.iter().map(|s| normalize_text(&s.text)).collect();
+    // Keyed by statement index, so rows come out in paper order.
+    let mut rows: BTreeMap<usize, AlignRow> = BTreeMap::new();
+    let mut header_of: HashMap<&str, usize> = HashMap::new();
 
-    for s in statements {
+    for (i, s) in statements.iter().enumerate() {
         let Some(name) = &s.header_lean_name else { continue };
-        let found = header_matches(name, records);
-        if found.is_empty() {
-            continue;
+        for r in header_matches(name, records) {
+            header_of.insert(&r.src.name, i);
+            push_unique(&mut row_for(&mut rows, statements, i, "header", 1.0).lean, &r.src.name);
         }
-        for r in &found {
-            header_of.insert(r.src.name.as_str(), s.id.as_str());
-        }
-        rows.insert(
-            &s.id,
-            AlignRow {
-                statement: s.id.clone(),
-                lean: found.iter().map(|r| r.src.name.clone()).collect(),
-                method: "header".into(),
-                score: 1.0,
-            },
-        );
     }
 
-    let texts: Vec<String> = statements.iter().map(|s| normalize_text(&s.text)).collect();
+    let mut groups: BTreeMap<(&str, &str), Vec<(&DeclRecord, TagRole)>> = BTreeMap::new();
     for r in records {
-        let Some((tag_kind, _)) = &r.paper_tag else { continue };
-        let Some(q) = r.src.docstring.as_deref().and_then(quote_of) else { continue };
-        let q = normalize_text(q);
-        let best = statements
-            .iter()
-            .zip(&texts)
-            .filter(|(s, _)| &s.kind == tag_kind)
-            .map(|(s, t)| (s, similarity(&q, t)))
-            .max_by(|a, b| a.1.total_cmp(&b.1));
-        match best {
-            Some((s, score)) if score >= MATCH => {
-                if let Some(h) = header_of.get(r.src.name.as_str()).filter(|h| **h != s.id) {
-                    flags.push(Flag::new(
-                        FlagKind::HeaderNameMismatch,
-                        Some(r.src.name.clone()),
-                        Some(s.id.clone()),
-                        format!("the paper's header for {h} names this theorem, but its docstring quotes {}", s.id),
-                    ));
+        if let Some((t, (kind, label))) = r.paper_tag.as_ref().and_then(|t| Some((t, t.refers_to.as_ref()?))) {
+            groups.entry((kind.as_str(), label.as_str())).or_default().push((r, t.role));
+        }
+    }
+
+    for ((kind, label), members) in &groups {
+        let of_kind: Vec<usize> = (0..statements.len()).filter(|&i| statements[i].kind == *kind).collect();
+        let quotes = |role: TagRole| -> Vec<(&DeclRecord, String)> {
+            members
+                .iter()
+                .filter(|(_, r)| *r == role)
+                .filter_map(|(d, _)| Some((*d, normalize_text(d.src.docstring.as_deref().and_then(quote_of)?))))
+                .collect()
+        };
+        let mut qs = quotes(TagRole::Statement);
+        if qs.is_empty() {
+            qs = quotes(TagRole::Part);
+        }
+
+        let mut chosen: BTreeSet<usize> =
+            members.iter().filter_map(|(d, _)| header_of.get(d.src.name.as_str()).copied()).collect();
+        let mut by_number = None;
+        if let Some(i) = of_kind.iter().copied().find(|&i| statements[i].number == *label) {
+            by_number = Some(i);
+            chosen.insert(i);
+        }
+
+        let mut by_quote: Vec<usize> = Vec::new();
+        let mut best_quote = 0.0;
+        let mut why_not = String::from("it has no quote, and no header names it");
+        if !qs.is_empty() {
+            let mut scored: Vec<(f64, usize)> = of_kind
+                .iter()
+                .map(|&i| (qs.iter().map(|(_, q)| quote_score(q, &texts[i])).fold(0.0, f64::max), i))
+                .collect();
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+            match scored.first().copied() {
+                Some((best, top)) if best >= ALIGN_MIN => {
+                    let tied: Vec<usize> = scored.iter().filter(|(s, _)| *s >= best - TIE).map(|(_, i)| *i).collect();
+                    let restated = |i: usize| {
+                        i == top
+                            || quote_score(&texts[i], &texts[top]).max(quote_score(&texts[top], &texts[i]))
+                                >= RESTATEMENT
+                    };
+                    if tied.iter().all(|&i| restated(i)) {
+                        by_quote = tied;
+                        best_quote = best;
+                    } else {
+                        let ids: Vec<&str> = tied.iter().map(|&i| statements[i].id.as_str()).collect();
+                        why_not = format!("its quote fits {} equally", ids.join(", "));
+                    }
                 }
-                let row = rows.entry(&s.id).or_insert_with(|| AlignRow {
-                    statement: s.id.clone(),
-                    lean: Vec::new(),
-                    method: "docstring-quote".into(),
-                    score,
-                });
-                if !row.lean.contains(&r.src.name) {
-                    row.lean.push(r.src.name.clone());
+                Some((best, top)) => {
+                    why_not = format!("its quote is closest to {} (score {best:.2})", statements[top].id);
+                    for (d, _) in qs.iter().filter(|(d, _)| {
+                        members.iter().any(|(m, r)| m.src.name == d.src.name && *r == TagRole::Statement)
+                    }) {
+                        flags.push(Flag::new(
+                            FlagKind::Misquote,
+                            Some(d.src.name.clone()),
+                            None,
+                            format!(
+                                "the docstring's quote is not in the paper; the closest {kind} is {} (score {best:.2})",
+                                statements[top].id
+                            ),
+                        ));
+                    }
                 }
-                row.score = row.score.max(score);
+                None => why_not = format!("the paper has no {kind} to compare its quote with"),
             }
-            other => {
-                let detail = match other {
-                    Some((s, score)) => format!("closest {} statement is {} (similarity {score:.2})", tag_kind, s.id),
-                    None => format!("the paper has no {tag_kind} to compare with"),
-                };
+        }
+        chosen.extend(&by_quote);
+
+        let named: Vec<&DeclRecord> =
+            members.iter().filter(|(_, r)| *r == TagRole::Statement).map(|(d, _)| *d).collect();
+        if chosen.is_empty() {
+            let flagged = if named.is_empty() { vec![members[0].0] } else { named };
+            for d in flagged {
+                flags.push(Flag::new(
+                    FlagKind::UnmatchedLeanTag,
+                    Some(d.src.name.clone()),
+                    None,
+                    format!("tagged {kind} {label}, which matches no numbered statement of the paper: {why_not}"),
+                ));
+            }
+            continue;
+        }
+
+        for &i in &chosen {
+            let (method, score) = if by_number == Some(i) {
+                ("tag-number", 1.0)
+            } else if by_quote.contains(&i) {
+                ("docstring-quote", best_quote)
+            } else {
+                ("header", 1.0)
+            };
+            let r = row_for(&mut rows, statements, i, method, score);
+            for (d, role) in members {
+                match role {
+                    TagRole::Statement => push_unique(&mut r.lean, &d.src.name),
+                    _ => push_unique(&mut r.parts, &d.src.name),
+                }
+            }
+        }
+
+        for (d, q) in &qs {
+            let own = chosen.iter().map(|&i| quote_score(q, &texts[i])).fold(0.0, f64::max);
+            if own < QUOTE_OK {
+                let at = chosen.iter().map(|&i| statements[i].id.as_str()).collect::<Vec<_>>().join(", ");
                 flags.push(Flag::new(
                     FlagKind::Misquote,
-                    Some(r.src.name.clone()),
-                    None,
-                    format!("the docstring's quote is not in the paper; {detail}"),
+                    Some(d.src.name.clone()),
+                    Some(statements[*chosen.iter().next().unwrap()].id.clone()),
+                    format!("the docstring's quote matches {at} only in part (score {own:.2})"),
                 ));
             }
         }
+        if !by_quote.is_empty() {
+            for d in &named {
+                if let Some(&h) = header_of.get(d.src.name.as_str()).filter(|h| !by_quote.contains(h)) {
+                    let quoted: Vec<&str> = by_quote.iter().map(|&i| statements[i].id.as_str()).collect();
+                    flags.push(Flag::new(
+                        FlagKind::HeaderNameMismatch,
+                        Some(d.src.name.clone()),
+                        Some(statements[h].id.clone()),
+                        format!(
+                            "the paper's header for {} names this theorem, but its docstring quotes {}",
+                            statements[h].id,
+                            quoted.join(", ")
+                        ),
+                    ));
+                }
+            }
+        }
     }
 
-    let aligned: BTreeSet<&str> = rows.values().flat_map(|r| r.lean.iter().map(String::as_str)).collect();
-    for r in records.iter().filter(|r| r.paper_tag.is_some() && !aligned.contains(r.src.name.as_str())) {
-        let (kind, label) = r.paper_tag.as_ref().unwrap();
-        flags.push(Flag::new(
-            FlagKind::UnmatchedLeanTag,
-            Some(r.src.name.clone()),
-            None,
-            format!("tagged {kind} {label} but matches no numbered statement of the paper"),
-        ));
-    }
-    for s in statements.iter().filter(|s| s.kind != "Display" && !rows.contains_key(s.id.as_str())) {
+    for (_, s) in statements.iter().enumerate().filter(|(i, s)| s.kind != "Display" && !rows.contains_key(i)) {
         flags.push(Flag::new(
             FlagKind::NoLeanCounterpart,
             None,
@@ -126,9 +270,38 @@ pub fn align(statements: &[Statement], records: &[DeclRecord]) -> (Vec<AlignRow>
             format!("no Lean declaration names or quotes {} (page {})", s.id, s.page),
         ));
     }
+    (rows.into_values().collect(), flags)
+}
 
-    let ordered = statements.iter().filter_map(|s| rows.remove(s.id.as_str())).collect();
-    (ordered, flags)
+/// Narrows Lean-side flags once statements are aligned. A standing hypothesis matters where a paper statement or
+/// a main theorem assumes it, not in the helper lemmas that pass it along; a Paper declaration off the main route
+/// that formalizes no statement or part is dead code.
+pub fn scope_flags(flags: &mut Vec<Flag>, rows: &[AlignRow], roots: &[String]) {
+    let mut stmt_of: HashMap<&str, &str> = HashMap::new();
+    for r in rows {
+        for d in r.lean.iter().chain(&r.parts) {
+            stmt_of.entry(d.as_str()).or_insert(r.statement.as_str());
+        }
+    }
+    let formalizes = |f: &Flag| f.decl.as_deref().and_then(|d| stmt_of.get(d).copied());
+    flags.retain(|f| {
+        f.kind != FlagKind::StandingHypothesis
+            || formalizes(f).is_some()
+            || f.decl.as_ref().is_some_and(|d| roots.contains(d))
+    });
+    for f in flags.iter_mut() {
+        match (f.kind, formalizes(f)) {
+            (FlagKind::OffRoutePaper, None) => {
+                f.kind = FlagKind::DeadCode;
+                f.severity = FlagKind::DeadCode.severity();
+                f.detail = "not used by the main theorems".into();
+            }
+            (FlagKind::StandingHypothesis | FlagKind::OffRoutePaper, Some(s)) if f.statement.is_none() => {
+                f.statement = Some(s.to_string());
+            }
+            _ => {}
+        }
+    }
 }
 
 pub fn paper_checks(

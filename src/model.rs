@@ -95,10 +95,36 @@ pub struct Statement {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlignRow {
     pub statement: String,
+    /// The declarations that formalize the statement.
     pub lean: Vec<String>,
-    /// "header" or "docstring-quote"
+    /// "header", "tag-number" or "docstring-quote"
     pub method: String,
     pub score: f64,
+    /// Declarations tagged as a part of the statement or of its proof.
+    #[serde(default)]
+    pub parts: Vec<String>,
+}
+
+/// What a `**Paper: ...**` docstring tag claims.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TagRole {
+    /// "Lemma lem:hubs.", "Lemma lem:toolkit (a).": the statement itself.
+    Statement,
+    /// "Theorem thm:cut, composition of cuts.": a piece of it.
+    Part,
+    /// "proof of Lemma lem:circuit, the names.": a step of its proof.
+    Proof,
+    /// "Units.", "Section sec:tower.", "the definition of ...": names no numbered statement.
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaperTag {
+    /// As written between `**Paper: ` and `**`.
+    pub text: String,
+    pub role: TagRole,
+    /// (kind, label) of the statement it names, e.g. ("Lemma", "lem:hubs") or ("Display", "eq:Q").
+    pub refers_to: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,8 +134,7 @@ pub struct DeclRecord {
     pub kind: Option<DeclKind>,
     pub reachable: bool,
     pub doc_url: Option<String>,
-    /// (kind, label), e.g. ("Lemma", "lem:hubs")
-    pub paper_tag: Option<(String, String)>,
+    pub paper_tag: Option<PaperTag>,
     pub binders: Vec<Binder>,
     /// Constants outside the project that the type mentions (Mathlib, core), for doc links.
     pub type_externals: Vec<String>,

@@ -1,5 +1,5 @@
-use lean_audit::align::{align, paper_checks};
-use lean_audit::graph::{analyze_lean, LeanAnalysis};
+use lean_audit::align::{align, paper_checks, scope_flags};
+use lean_audit::graph::{analyze_lean, paper_tag, LeanAnalysis};
 use lean_audit::hashidx::index_theorem_types;
 use lean_audit::kernel::{load_export, KDecl};
 use lean_audit::model::{AlignRow, DeclRecord, Flag, FlagKind, Statement};
@@ -112,7 +112,7 @@ fn record(name: &str, docstring: &str) -> DeclRecord {
         kind: None,
         reachable: true,
         doc_url: None,
-        paper_tag: Some(("Corollary".into(), "cor:x".into())),
+        paper_tag: paper_tag(Some(docstring)),
         binders: vec![],
         type_externals: vec![],
         source: None,
@@ -129,4 +129,111 @@ fn quote_matching_survives_pdf_artefacts() {
     let (rows, flags) = align(&st, &[r]);
     assert_eq!(rows.len(), 1, "{flags:?}");
     assert!(flags.iter().all(|f| f.kind != FlagKind::Misquote));
+}
+
+fn paper(text: &str) -> Vec<Statement> {
+    parse_statements(&[text.to_string()], "Q")
+}
+
+fn names(v: &[String]) -> Vec<&str> {
+    v.iter().map(String::as_str).collect()
+}
+
+#[test]
+fn a_label_aligns_every_declaration_that_carries_it() {
+    let st = paper(
+        "Lemma B.1. Every prime above two is odd and greater than one.\n\
+         Lemma B.2. Graphs of bounded degree have small colourings.\n",
+    );
+    let recs = [
+        record("P.lem_odd", "**Paper: Lemma lem:odd.** \"Every prime above two is odd.\""),
+        record("P.lem_odd_printed", "**Paper: Lemma lem:odd.** As printed."),
+        record("P.lem_odd_step", "**Paper: Lemma lem:odd, the induction step.**"),
+        record("P.odd_aux", "**Paper: proof of Lemma lem:odd, a helper.**"),
+    ];
+    let (rows, flags) = align(&st, &recs);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].statement, "Lemma B.1");
+    assert_eq!(names(&rows[0].lean), ["P.lem_odd", "P.lem_odd_printed"]);
+    assert_eq!(names(&rows[0].parts), ["P.lem_odd_step", "P.odd_aux"]);
+    assert!(flags.iter().all(|f| f.decl.is_none()), "{flags:?}");
+}
+
+#[test]
+fn a_tag_with_the_printed_number_aligns_without_a_quote() {
+    let st = paper("Lemma B.1. One.\nLemma B.2. Two.\n");
+    let (rows, _) = align(&st, &[record("P.two", "**Paper: Lemma B.2.**")]);
+    assert_eq!((rows[0].statement.as_str(), names(&rows[0].lean)), ("Lemma B.2", vec!["P.two"]));
+}
+
+#[test]
+fn a_quote_of_a_restated_theorem_aligns_to_both_printings() {
+    let st = paper(
+        "Theorem 1.1. Over every field the permanent needs circuits of exponential size.\n\
+         Theorem M.3. Over every field the permanent needs circuits of exponential size.\n\
+         Theorem M.4. Matrices of rank one have short words.\n",
+    );
+    let r = record(
+        "P.thm_allfields",
+        "**Paper: Theorem thm:allfields.** \"Over every field the permanent needs circuits of exponential size.\"",
+    );
+    let (rows, flags) = align(&st, &[r]);
+    let ids: Vec<&str> = rows.iter().map(|r| r.statement.as_str()).collect();
+    assert_eq!(ids, ["Theorem 1.1", "Theorem M.3"]);
+    assert!(flags.iter().all(|f| f.decl.is_none()), "{flags:?}");
+}
+
+#[test]
+fn a_quote_that_fits_two_statements_equally_stays_unaligned() {
+    let st = paper(
+        "Lemma C.2. The parallelogram law holds for the seminorm on the plane.\n\
+         Lemma K.3. Accelerators come from circuits, and the parallelogram law is used.\n",
+    );
+    let (rows, flags) = align(&st, &[record("P.lem_means", "**Paper: Lemma lem:means.** \"The parallelogram law.\"")]);
+    assert!(rows.is_empty(), "{rows:?}");
+    let f = flags.iter().find(|f| f.kind == FlagKind::UnmatchedLeanTag).expect("unmatched flag");
+    assert!(f.detail.contains("Lemma C.2") && f.detail.contains("Lemma K.3"), "{}", f.detail);
+}
+
+#[test]
+fn tags_that_name_no_statement_raise_no_flags() {
+    let st = paper("Lemma B.1. One.\n");
+    let recs = [
+        record("P.units", "**Paper: Units.**"),
+        record("P.acc", "**Paper: the definition of an approximate accelerator.** \"An approximate accelerator.\""),
+    ];
+    let (_, flags) = align(&st, &recs);
+    assert!(flags.iter().all(|f| f.decl.is_none()), "{flags:?}");
+}
+
+#[test]
+fn lean_flags_are_scoped_to_what_formalizes_the_paper() {
+    let rows = vec![AlignRow {
+        statement: "Theorem B.1".into(),
+        lean: vec!["P.thm".into()],
+        method: "header".into(),
+        score: 1.0,
+        parts: vec!["P.step".into()],
+    }];
+    let f = |kind, decl: &str| Flag::new(kind, Some(decl.into()), None, "x".into());
+    let mut flags = vec![
+        f(FlagKind::StandingHypothesis, "P.helper"),
+        f(FlagKind::StandingHypothesis, "P.thm"),
+        f(FlagKind::StandingHypothesis, "Sol.main"),
+        f(FlagKind::OffRoutePaper, "P.aux"),
+        f(FlagKind::OffRoutePaper, "P.step"),
+    ];
+    scope_flags(&mut flags, &rows, &["Sol.main".to_string()]);
+    let got: Vec<(FlagKind, &str, Option<&str>)> =
+        flags.iter().map(|f| (f.kind, f.decl.as_deref().unwrap(), f.statement.as_deref())).collect();
+    assert_eq!(
+        got,
+        [
+            (FlagKind::StandingHypothesis, "P.thm", Some("Theorem B.1")),
+            (FlagKind::StandingHypothesis, "Sol.main", None),
+            (FlagKind::DeadCode, "P.aux", None),
+            (FlagKind::OffRoutePaper, "P.step", Some("Theorem B.1")),
+        ]
+    );
+    assert_eq!(flags[2].severity, FlagKind::DeadCode.severity());
 }
