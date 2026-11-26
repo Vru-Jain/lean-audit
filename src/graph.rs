@@ -294,6 +294,8 @@ pub fn analyze_lean(
             .binders
             .iter()
             .filter(|b| b.used == Use::Unused && b.is_prop != Some(false))
+            // Hygienic names are binders nobody wrote (instances); a leading underscore marks one as unused on purpose.
+            .filter(|b| !b.name.starts_with('_') && !b.name.contains("._hyg"))
             .map(|b| b.name.as_str())
             .collect();
         if !unused.is_empty() {

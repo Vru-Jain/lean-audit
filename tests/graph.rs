@@ -1,6 +1,6 @@
 use lean_audit::graph::{analyze_lean, paper_tag, LeanAnalysis};
 use lean_audit::hashidx::index_theorem_types;
-use lean_audit::kernel::load_export;
+use lean_audit::kernel::{load_export, Binder, Use};
 use lean_audit::model::{Flag, FlagKind, TagRole};
 
 #[test]
@@ -131,4 +131,21 @@ fn trusted_surface_records_carry_full_source() {
     assert!(src.contains("| 0 => 1") && src.contains("def matchy"), "{src}");
     let other = analysis().records.iter().find(|r| r.src.name == "Slop.lem_base").unwrap();
     assert!(other.source.is_none(), "only the trusted surface keeps full source");
+}
+
+#[test]
+fn unnamed_and_underscored_binders_are_not_unused_hypotheses() {
+    let dir = Path::new("fixtures/slop");
+    let export = Path::new("tests/fixtures/slop/export.ndjson");
+    let p = load_project(dir).unwrap();
+    let mut k = load_export(export).unwrap();
+    let d = k.iter_mut().find(|d| d.name == "Slop.unusedHyp").unwrap();
+    for name in ["inst._@.Slop.12._hygCtx._hyg.3", "_hX"] {
+        d.binders.push(Binder { name: name.into(), used: Use::Unused, is_prop: None, type_head: None });
+    }
+    let idx = index_theorem_types(export).unwrap();
+    let a = analyze_lean(&p, &k, &read_project_decls(&p).unwrap(), &idx, Some(&idx), "Paper.");
+    let f =
+        a.flags.iter().find(|f| f.kind == FlagKind::UnusedHypothesis && f.decl.as_deref() == Some("Slop.unusedHyp"));
+    assert_eq!(f.unwrap().detail, "unused: h");
 }
