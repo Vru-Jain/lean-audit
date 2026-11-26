@@ -31,6 +31,15 @@ pub fn paper_tag(docstring: Option<&str>) -> Option<(String, String)> {
     Some((kind.to_string(), label.to_string()))
 }
 
+/// The declaration's source lines, as written.
+fn source_text(d: &SrcDecl) -> Option<String> {
+    let text = std::fs::read_to_string(&d.file).ok()?;
+    let lines: Vec<&str> = text.lines().collect();
+    let (a, b) = (d.lines.0 as usize - 1, (d.lines.1 as usize).min(lines.len()));
+    Some(lines.get(a..b)?.join("
+"))
+}
+
 /// Compiler-generated names (`_proof_1`, `match_1`, `_private`, `eq_1`, ...), which never appear in source.
 fn is_internal(plain: &str) -> bool {
     plain.split('.').any(|c| {
@@ -369,6 +378,7 @@ pub fn analyze_lean(
                 type_externals: kd
                     .map(|x| x.type_consts.iter().filter(|c| !cx.is_project(c)).cloned().collect())
                     .unwrap_or_default(),
+                source: surface.contains(d.name.as_str()).then(|| source_text(d)).flatten(),
                 uses: uses.get(d.name.as_str()).into_iter().flatten().map(|x| x.to_string()).collect(),
                 used_by: used_by.get(d.name.as_str()).into_iter().flatten().map(|x| x.to_string()).collect(),
             }

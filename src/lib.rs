@@ -8,5 +8,6 @@ pub mod model;
 pub mod paper;
 pub mod prepare;
 pub mod project;
+pub mod report;
 pub mod resources;
 pub mod source;

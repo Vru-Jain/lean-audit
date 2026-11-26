@@ -102,3 +102,12 @@ fn records_carry_reachability_and_tags() {
     let d = analysis().records.iter().find(|r| r.src.name == "Slop.deadLemma").unwrap();
     assert!(!d.reachable);
 }
+
+#[test]
+fn trusted_surface_records_carry_full_source() {
+    let r = analysis().records.iter().find(|r| r.src.name == "Slop.matchy").unwrap();
+    let src = r.source.as_deref().expect("trusted surface source kept");
+    assert!(src.contains("| 0 => 1") && src.contains("def matchy"), "{src}");
+    let other = analysis().records.iter().find(|r| r.src.name == "Slop.lem_base").unwrap();
+    assert!(other.source.is_none(), "only the trusted surface keeps full source");
+}

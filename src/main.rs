@@ -2,7 +2,9 @@ use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
 use lean_audit::cli::{analyze, summary, AnalyzeArgs};
 use lean_audit::prepare::prepare;
+use lean_audit::model::Audit;
 use lean_audit::project::load_project;
+use lean_audit::report::render;
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -52,7 +54,13 @@ enum Cmd {
         #[arg(long)]
         library_index: Option<PathBuf>,
     },
-    /// prepare, then analyze.
+    /// Render an audit.json as one self-contained HTML file.
+    Report {
+        audit: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// prepare, analyze, then write .lake/lean-audit/report.html.
     Run {
         dir: PathBuf,
         #[command(flatten)]
@@ -85,6 +93,11 @@ fn main() -> Result<()> {
             })?;
             print!("{}", summary(&a));
         }
+        Cmd::Report { audit, out } => {
+            let a: Audit = serde_json::from_str(&std::fs::read_to_string(&audit)?)?;
+            std::fs::write(&out, render(&a))?;
+            println!("report: {}", out.display());
+        }
         Cmd::Run { dir, paper, mathlib_index, lean_threads } => {
             let out = prepare(&load_project(&dir)?, mathlib_index, lean_threads)?;
             let a = analyze(&AnalyzeArgs {
@@ -97,6 +110,9 @@ fn main() -> Result<()> {
                 recheck: paper.recheck,
             })?;
             print!("{}", summary(&a));
+            let html = a.project.dir.join(".lake/lean-audit/report.html");
+            std::fs::write(&html, render(&a))?;
+            println!("report: {}", html.display());
         }
     }
     Ok(())

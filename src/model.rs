@@ -113,6 +113,8 @@ pub struct DeclRecord {
     pub binders: Vec<Binder>,
     /// Constants outside the project that the type mentions (Mathlib, core), for doc links.
     pub type_externals: Vec<String>,
+    /// Full source text, kept for the trusted surface only (what the reader must check by eye).
+    pub source: Option<String>,
     pub uses: Vec<String>,
     pub used_by: Vec<String>,
 }

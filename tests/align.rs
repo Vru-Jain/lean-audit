@@ -116,6 +116,7 @@ fn record(name: &str, docstring: &str) -> DeclRecord {
         paper_tag: Some(("Corollary".into(), "cor:x".into())),
         binders: vec![],
         type_externals: vec![],
+        source: None,
         uses: vec![],
         used_by: vec![],
     }

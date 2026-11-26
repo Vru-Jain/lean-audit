@@ -1,0 +1,118 @@
+use lean_audit::cli::{analyze, AnalyzeArgs};
+use lean_audit::report::render;
+use scraper::{ElementRef, Html, Selector};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+const SOURCES: [&str; 5] = ["paper", "lean-source", "lean-docstring", "mathlib-docstring", "computed"];
+const VIEWS: [&str; 5] = ["verdict", "flags", "paper-map", "route", "decl"];
+
+fn html() -> &'static str {
+    static H: OnceLock<String> = OnceLock::new();
+    H.get_or_init(|| {
+        let dir = PathBuf::from("fixtures/slop");
+        let built = dir.join(".lake/build/lib/lean/Slop.ilean");
+        if !built.exists() {
+            std::fs::create_dir_all(built.parent().unwrap()).unwrap();
+            std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
+        }
+        let audit = analyze(&AnalyzeArgs {
+            dir: dir.clone(),
+            export: Some("tests/fixtures/slop/export.ndjson".into()),
+            paper_text: Some(dir.join("paper.txt")),
+            ..Default::default()
+        })
+        .unwrap();
+        render(&audit)
+    })
+}
+
+fn sel(s: &str) -> Selector {
+    Selector::parse(s).unwrap()
+}
+
+/// The nearest ancestor-or-self `data-source` of each non-blank text node under `root`.
+fn text_sources(root: ElementRef) -> Vec<(String, Option<String>)> {
+    root.descendants()
+        .filter_map(|n| n.value().as_text().map(|t| (n, t.trim().to_string())))
+        .filter(|(_, t)| !t.is_empty())
+        .map(|(n, t)| {
+            let src = n
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .find_map(|e| e.value().attr("data-source").map(String::from));
+            (t, src)
+        })
+        .collect()
+}
+
+#[test]
+fn all_five_views_exist() {
+    let doc = Html::parse_document(html());
+    for v in VIEWS {
+        assert!(doc.select(&sel(&format!("#{v}"))).next().is_some(), "missing #{v}");
+    }
+}
+
+#[test]
+fn every_text_node_has_a_known_source() {
+    let doc = Html::parse_document(html());
+    for v in VIEWS {
+        let root = doc.select(&sel(&format!("#{v}"))).next().unwrap();
+        for (text, src) in text_sources(root) {
+            let src = src.unwrap_or_else(|| panic!("no data-source for {text:?} in #{v}"));
+            assert!(SOURCES.contains(&src.as_str()), "unknown source {src} for {text:?}");
+        }
+    }
+    for e in doc.select(&sel("[data-source]")) {
+        assert!(SOURCES.contains(&e.value().attr("data-source").unwrap()));
+    }
+}
+
+fn source_of(doc: &Html, needle: &str) -> String {
+    let body = doc.select(&sel("body")).next().unwrap();
+    text_sources(body)
+        .into_iter()
+        .find(|(t, _)| t.contains(needle))
+        .and_then(|(_, s)| s)
+        .unwrap_or_else(|| panic!("{needle:?} not rendered"))
+}
+
+#[test]
+fn quoted_text_carries_its_source() {
+    let doc = Html::parse_document(html());
+    assert_eq!(source_of(&doc, "Every natural number equals itself."), "paper");
+    assert_eq!(source_of(&doc, "theorem lem_bound : 14 ≤ 14"), "lean-source");
+    assert_eq!(source_of(&doc, "| 0 => 1"), "lean-source", "trusted surface printed in full");
+}
+
+#[test]
+fn self_contained() {
+    let h = html();
+    for banned in ["<script src", "<link rel=\"stylesheet\"", "@import", "url(http"] {
+        assert!(!h.contains(banned), "found {banned}");
+    }
+    assert_eq!(h.matches("data:font/woff2;base64,").count(), 3, "three embedded fonts");
+}
+
+#[test]
+fn critical_flags_come_first() {
+    let doc = Html::parse_document(html());
+    let sev: Vec<&str> =
+        doc.select(&sel("#flags [data-severity]")).filter_map(|e| e.value().attr("data-severity")).collect();
+    let first_high = sev.iter().position(|s| *s == "High").expect("a High flag");
+    let last_critical = sev.iter().rposition(|s| *s == "Critical").expect("a Critical flag");
+    assert!(last_critical < first_high, "{sev:?}");
+}
+
+#[test]
+fn unaligned_statements_say_so() {
+    let doc = Html::parse_document(html());
+    let card = doc.select(&sel("#paper-map [data-statement=\"Lemma A.3\"]")).next().expect("A.3 card");
+    assert!(card.text().collect::<String>().contains("No Lean counterpart"));
+}
+
+#[test]
+fn no_em_dashes_in_tool_text() {
+    assert!(!html().contains('—'));
+}

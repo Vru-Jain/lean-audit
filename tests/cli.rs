@@ -27,3 +27,29 @@ fn analyze_writes_an_audit_for_the_fixture() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("Critical"), "summary printed: {stdout}");
 }
+
+#[test]
+fn report_renders_an_audit_file() {
+    let dir = Path::new("fixtures/slop");
+    let built = dir.join(".lake/build/lib/lean/Slop.ilean");
+    if !built.exists() {
+        std::fs::create_dir_all(built.parent().unwrap()).unwrap();
+        std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
+    }
+    let bin = env!("CARGO_BIN_EXE_lean-audit");
+    let ok = Command::new(bin)
+        .args(["analyze", "fixtures/slop", "--paper-text", "fixtures/slop/paper.txt", "--export", "tests/fixtures/slop/export.ndjson"])
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let out = std::env::temp_dir().join("lean-audit-report-test.html");
+    let st = Command::new(bin)
+        .args(["report", "fixtures/slop/.lake/lean-audit/audit.json", "-o"])
+        .arg(&out)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let html = std::fs::read_to_string(&out).unwrap();
+    assert!(html.starts_with("<!DOCTYPE html>") && html.contains("slop: Lean audit"));
+    std::fs::remove_file(out).ok();
+}
