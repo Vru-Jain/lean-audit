@@ -34,7 +34,10 @@ pub fn read_project_decls(p: &ProjectInfo) -> Result<Vec<SrcDecl>> {
 
 /// The same reader over a dependency package (e.g. `.lake/packages/mathlib`), limited to the named declarations
 /// of the named modules, so only those modules' `.ilean` files are read.
-pub fn read_library_decls(package_dir: &Path, names_by_module: &BTreeMap<String, BTreeSet<String>>) -> Result<Vec<SrcDecl>> {
+pub fn read_library_decls(
+    package_dir: &Path,
+    names_by_module: &BTreeMap<String, BTreeSet<String>>,
+) -> Result<Vec<SrcDecl>> {
     let mut out = Vec::new();
     for (module, names) in names_by_module {
         let ilean = package_dir.join(".lake/build/lib/lean").join(format!("{}.ilean", module.replace('.', "/")));
@@ -216,8 +219,7 @@ impl IleanFile {
 /// before the next declaration, without trailing blank lines.
 fn derive_range(lines: &[&str], sel: u32, starts: &[u32]) -> (u32, u32) {
     let mut start = sel as usize;
-    loop {
-        let Some(prev) = start.checked_sub(1).map(|i| lines[i].trim()) else { break };
+    while let Some(prev) = start.checked_sub(1).map(|i| lines[i].trim()) {
         if prev.starts_with("@[") {
             start -= 1;
         } else if prev.ends_with("-/") {

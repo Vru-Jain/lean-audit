@@ -38,7 +38,14 @@ fn report_renders_an_audit_file() {
     }
     let bin = env!("CARGO_BIN_EXE_lean-audit");
     let ok = Command::new(bin)
-        .args(["analyze", "fixtures/slop", "--paper-text", "fixtures/slop/paper.txt", "--export", "tests/fixtures/slop/export.ndjson"])
+        .args([
+            "analyze",
+            "fixtures/slop",
+            "--paper-text",
+            "fixtures/slop/paper.txt",
+            "--export",
+            "tests/fixtures/slop/export.ndjson",
+        ])
         .status()
         .unwrap();
     assert!(ok.success());

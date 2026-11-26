@@ -101,7 +101,11 @@ impl Tables {
 
     /// Index 0 is the anonymous name.
     fn name_hash(&self, i: u32) -> u64 {
-        if i == 0 { 0 } else { self.name_hashes[i as usize] }
+        if i == 0 {
+            0
+        } else {
+            self.name_hashes[i as usize]
+        }
     }
 
     fn name_string(&self, mut i: u32) -> String {
@@ -117,7 +121,11 @@ impl Tables {
 
     /// Index 0 is level zero.
     fn level(&self, i: u32) -> u64 {
-        if i == 0 { 10 } else { self.levels[i as usize] }
+        if i == 0 {
+            10
+        } else {
+            self.levels[i as usize]
+        }
     }
 
     fn expr(&self, i: u32) -> u64 {

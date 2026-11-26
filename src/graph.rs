@@ -36,8 +36,10 @@ fn source_text(d: &SrcDecl) -> Option<String> {
     let text = std::fs::read_to_string(&d.file).ok()?;
     let lines: Vec<&str> = text.lines().collect();
     let (a, b) = (d.lines.0 as usize - 1, (d.lines.1 as usize).min(lines.len()));
-    Some(lines.get(a..b)?.join("
-"))
+    Some(lines.get(a..b)?.join(
+        "
+",
+    ))
 }
 
 /// Compiler-generated names (`_proof_1`, `match_1`, `_private`, `eq_1`, ...), which never appear in source.
@@ -45,7 +47,9 @@ fn is_internal(plain: &str) -> bool {
     plain.split('.').any(|c| {
         c.starts_with('_')
             || c.rsplit_once('_').is_some_and(|(pre, n)| {
-                n.chars().all(|ch| ch.is_ascii_digit()) && !n.is_empty() && ["match", "proof", "eq", "fun"].contains(&pre)
+                n.chars().all(|ch| ch.is_ascii_digit())
+                    && !n.is_empty()
+                    && ["match", "proof", "eq", "fun"].contains(&pre)
             })
     })
 }
@@ -169,9 +173,8 @@ pub fn analyze_lean(
     // Paper tags.
     let tags: HashMap<&str, (String, String)> =
         s.iter().filter_map(|d| paper_tag(d.docstring.as_deref()).map(|t| (d.name.as_str(), t))).collect();
-    let is_tagged = |plain: &str| {
-        tags.contains_key(plain) || (!paper_namespace.is_empty() && plain.starts_with(paper_namespace))
-    };
+    let is_tagged =
+        |plain: &str| tags.contains_key(plain) || (!paper_namespace.is_empty() && plain.starts_with(paper_namespace));
 
     // uses / used_by between source declarations, attributing auxiliary names to their owners.
     let mut uses: HashMap<&str, BTreeSet<&str>> = HashMap::new();
@@ -322,11 +325,17 @@ pub fn analyze_lean(
         }
     }
     for (n, h) in &project_theorems {
-        let mut same: Vec<String> = lib_by_hash.get(h).into_iter().flatten().map(|m| format!("{m} (library)")).collect();
+        let mut same: Vec<String> =
+            lib_by_hash.get(h).into_iter().flatten().map(|m| format!("{m} (library)")).collect();
         same.sort();
         same.extend(by_hash[h].iter().filter(|m| *m != n).map(|m| format!("{m} (project)")));
         if !same.is_empty() {
-            flags.push(Flag::new(FlagKind::Duplicate, Some(n.to_string()), None, format!("same statement as {}", same.join(", "))));
+            flags.push(Flag::new(
+                FlagKind::Duplicate,
+                Some(n.to_string()),
+                None,
+                format!("same statement as {}", same.join(", ")),
+            ));
         }
     }
 
@@ -359,7 +368,12 @@ pub fn analyze_lean(
         for (n, _) in &project_theorems {
             let size = cx.kdecl(n).map_or(0, |d| d.value_size);
             if size > p99 && size >= LARGE_PROOF_FLOOR {
-                flags.push(Flag::new(FlagKind::LargeProof, Some(n.to_string()), None, format!("proof term of {size} nodes")));
+                flags.push(Flag::new(
+                    FlagKind::LargeProof,
+                    Some(n.to_string()),
+                    None,
+                    format!("proof term of {size} nodes"),
+                ));
             }
         }
     }

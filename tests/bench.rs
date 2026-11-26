@@ -30,7 +30,12 @@ fn audit(alignment: Vec<AlignRow>, flags: Vec<Flag>) -> Audit {
 }
 
 fn row(statement: &str, lean: &[&str]) -> AlignRow {
-    AlignRow { statement: statement.into(), lean: lean.iter().map(|s| s.to_string()).collect(), method: "header".into(), score: 1.0 }
+    AlignRow {
+        statement: statement.into(),
+        lean: lean.iter().map(|s| s.to_string()).collect(),
+        method: "header".into(),
+        score: 1.0,
+    }
 }
 
 const KEY: &str = r#"
@@ -74,11 +79,20 @@ fn scores_against_a_small_key() {
     let path = std::env::temp_dir().join("lean-audit-bench-key.toml");
     std::fs::write(&path, KEY).unwrap();
     let a = audit(
-        vec![row("Lemma A.1", &["Paper.x"]), row("Lemma A.2", &["Paper.y", "Paper.z"]), row("Theorem 9.9", &["Paper.q"])],
+        vec![
+            row("Lemma A.1", &["Paper.x"]),
+            row("Lemma A.2", &["Paper.y", "Paper.z"]),
+            row("Theorem 9.9", &["Paper.q"]),
+        ],
         vec![
             Flag::new(FlagKind::ConstantMismatch, Some("Paper.y".into()), Some("Lemma A.2".into()), "16".into()),
             Flag::new(FlagKind::StandingHypothesis, Some("Paper.x".into()), None, "assumes H".into()),
-            Flag::new(FlagKind::RouteCitedUnused, Some("Paper.q".into()), Some("Theorem 9.9".into()), "cites Lemma A.1".into()),
+            Flag::new(
+                FlagKind::RouteCitedUnused,
+                Some("Paper.q".into()),
+                Some("Theorem 9.9".into()),
+                "cites Lemma A.1".into(),
+            ),
             Flag::new(FlagKind::OffRoutePaper, Some("Paper.w".into()), None, String::new()),
         ],
     );

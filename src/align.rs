@@ -159,7 +159,11 @@ pub fn paper_checks(
                 FlagKind::ConstantMismatch,
                 first.clone(),
                 Some(s.id.clone()),
-                format!("paper states {}; the Lean statement's numerals are {{{}}}", missing.join(", "), lean.join(", ")),
+                format!(
+                    "paper states {}; the Lean statement's numerals are {{{}}}",
+                    missing.join(", "),
+                    lean.join(", ")
+                ),
             ));
         }
 

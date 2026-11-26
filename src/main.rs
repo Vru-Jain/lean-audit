@@ -1,8 +1,8 @@
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
 use lean_audit::cli::{analyze, summary, AnalyzeArgs};
-use lean_audit::prepare::prepare;
 use lean_audit::model::Audit;
+use lean_audit::prepare::prepare;
 use lean_audit::project::load_project;
 use lean_audit::report::render;
 use std::path::PathBuf;

@@ -33,7 +33,8 @@ fn fx() -> &'static Fx {
         let lean = analyze_lean(&p, &k, &read_project_decls(&p).unwrap(), &idx, Some(&idx), "Paper.");
         let statements = parse_statements(&read_pages(None, Some(&dir.join("paper.txt"))).unwrap(), "Q");
         let (rows, mut flags) = align(&statements, &lean.records);
-        let lits: HashMap<String, BTreeSet<u64>> = k.iter().map(|d| (d.name.clone(), d.type_nat_lits.clone())).collect();
+        let lits: HashMap<String, BTreeSet<u64>> =
+            k.iter().map(|d| (d.name.clone(), d.type_nat_lits.clone())).collect();
         flags.extend(paper_checks(&statements, &rows, &lean.records, &lean.route_edges, &lits));
         Fx { statements, lean, rows, flags }
     })
@@ -91,11 +92,8 @@ fn constant_mismatch() {
 fn route_check() {
     assert!(has(FlagKind::RouteCitedUnused, Some("Proposition A.4"), None, "Lemma A.3"));
     assert!(has(FlagKind::RouteCitedUnused, Some("Proposition A.4"), None, "Lemma A.2"));
-    assert!(!fx()
-        .flags
-        .iter()
-        .any(|f| matches!(f.kind, FlagKind::RouteCitedUnused | FlagKind::RouteUsedUncited)
-            && f.statement.as_deref() == Some("Theorem A.5")));
+    assert!(!fx().flags.iter().any(|f| matches!(f.kind, FlagKind::RouteCitedUnused | FlagKind::RouteUsedUncited)
+        && f.statement.as_deref() == Some("Theorem A.5")));
     assert!(fx().statements.len() == 6 && !fx().lean.route_edges.is_empty());
 }
 

@@ -92,7 +92,8 @@ fn cache_dir() -> Result<PathBuf> {
 }
 
 fn mathlib_rev(p: &ProjectInfo) -> Option<String> {
-    let m: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p.dir.join("lake-manifest.json")).ok()?).ok()?;
+    let m: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(p.dir.join("lake-manifest.json")).ok()?).ok()?;
     m["packages"].as_array()?.iter().find(|x| x["name"] == "mathlib")?["rev"].as_str().map(String::from)
 }
 
@@ -151,7 +152,9 @@ pub fn prepare(p: &ProjectInfo, mathlib_index: bool, lean_threads: Option<usize>
     std::fs::create_dir_all(&out_dir)?;
     let project_export = out_dir.join("project.ndjson");
     let project_index = out_dir.join("project.idx");
-    timed("export", &mut res, || export_to(export_command(&tool, &export_modules(p), &names)?, &p.dir, &project_export))?;
+    timed("export", &mut res, || {
+        export_to(export_command(&tool, &export_modules(p), &names)?, &p.dir, &project_export)
+    })?;
     timed("project-index", &mut res, || write_index(&index_theorem_types(&project_export)?, &project_index))?;
 
     let mut library_index = None;

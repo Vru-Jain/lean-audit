@@ -340,7 +340,8 @@ impl<'a> View<'a> {
         let Some(d) = self.rec.get(name) else {
             return html! { p.none { (name) " is not in the analysed sources." } };
         };
-        let libs: Vec<&str> = d.type_externals.iter().map(String::as_str).filter(|n| self.library.contains_key(n)).collect();
+        let libs: Vec<&str> =
+            d.type_externals.iter().map(String::as_str).filter(|n| self.library.contains_key(n)).collect();
         html! {
             div class=(format!("ldecl {}", kind_class(d.kind))) data-decl=(name) {
                 div.lhead { (self.decl_link(name)) span.where { (kind_word(d.kind)) ", " (self.place(d)) } }
@@ -451,7 +452,8 @@ impl<'a> View<'a> {
         let tagged = |n: &str| self.rec.get(n).is_some_and(|d| d.paper_tag.is_some() || self.stmt_of.contains_key(n));
         let mut out = Vec::new();
         let mut seen = BTreeSet::new();
-        let mut stack: Vec<&str> = self.rec.get(root).map(|d| d.uses.iter().map(String::as_str).collect()).unwrap_or_default();
+        let mut stack: Vec<&str> =
+            self.rec.get(root).map(|d| d.uses.iter().map(String::as_str).collect()).unwrap_or_default();
         while let Some(n) = stack.pop() {
             if !seen.insert(n) {
                 continue;
@@ -468,7 +470,12 @@ impl<'a> View<'a> {
         out
     }
 
-    fn route_node(&self, name: &'a str, children_of: &HashMap<&'a str, Vec<&'a str>>, seen: &mut BTreeSet<&'a str>) -> Markup {
+    fn route_node(
+        &self,
+        name: &'a str,
+        children_of: &HashMap<&'a str, Vec<&'a str>>,
+        seen: &mut BTreeSet<&'a str>,
+    ) -> Markup {
         let label = self.stmt_of.get(name).map(|s| s.to_string()).unwrap_or_else(|| name.to_string());
         let href = match self.stmt_of.get(name) {
             Some(s) => format!("#{}", card_id(s)),
@@ -538,10 +545,19 @@ impl<'a> View<'a> {
                 .flags
                 .iter()
                 .filter_map(|f| {
-                    Some(PanelFlag { decl: f.decl.as_deref()?, severity: sev_word(f.severity), label: flag_label(f.kind), detail: &f.detail })
+                    Some(PanelFlag {
+                        decl: f.decl.as_deref()?,
+                        severity: sev_word(f.severity),
+                        label: flag_label(f.kind),
+                        detail: &f.detail,
+                    })
                 })
                 .collect(),
-            library: a.library.iter().map(|l| (l.name.as_str(), LibDoc { docstring: l.docstring.as_deref(), module: &l.module })).collect(),
+            library: a
+                .library
+                .iter()
+                .map(|l| (l.name.as_str(), LibDoc { docstring: l.docstring.as_deref(), module: &l.module }))
+                .collect(),
         };
         // `</` would end the script element early.
         serde_json::to_string(&data).expect("serializable").replace("</", "<\\/")

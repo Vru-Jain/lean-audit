@@ -11,9 +11,8 @@ use unicode_normalization::UnicodeNormalization;
 const KINDS: &str = "Definition|Lemma|Proposition|Theorem|Corollary|Remark";
 const NUM: &str = r"[A-Z]\.\d+|\d+\.\d+";
 
-static HEADER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"^({KINDS}) ({NUM})(?: \(([^)]*)\))?\.(?:\s+(.*))?$")).unwrap()
-});
+static HEADER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"^({KINDS}) ({NUM})(?: \(([^)]*)\))?\.(?:\s+(.*))?$")).unwrap());
 static DISPLAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(.*?)\s*\(([A-Z]\.\d+)\)\s*$").unwrap());
 static CITE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"\b({KINDS})s?\s+((?:{NUM})(?:(?:,\s*and\s+|,\s*|\s+and\s+)(?:{NUM}))*)")).unwrap()
@@ -35,7 +34,9 @@ pub fn read_pages(pdf: Option<&Path>, text: Option<&Path>) -> Result<Vec<String>
             (0..n).map(|i| doc.extract_text(i).map_err(|e| anyhow!("page {}: {e}", i + 1))).collect()
         });
         return match read {
-            Ok(r) => r.with_context(|| format!("reading {}; pass --paper-text with extracted text instead", p.display())),
+            Ok(r) => {
+                r.with_context(|| format!("reading {}; pass --paper-text with extracted text instead", p.display()))
+            }
             Err(_) => bail!("the PDF parser failed on {}; pass --paper-text with extracted text instead", p.display()),
         };
     }

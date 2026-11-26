@@ -261,7 +261,11 @@ fn binder_uses<'t, 'p: 't>(
         let used = match v.map(|v| ctx.read_expr(v)) {
             Some(Expr::Lambda { body: vb, .. }) => {
                 v = Some(vb);
-                if has_var(ctx, vb, 0) { Use::Used } else { Use::Unused }
+                if has_var(ctx, vb, 0) {
+                    Use::Used
+                } else {
+                    Use::Unused
+                }
             }
             _ => {
                 v = None;

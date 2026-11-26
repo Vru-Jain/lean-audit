@@ -50,11 +50,13 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
         analyze_lean(&p, &k, &src, &project_idx, library_idx.as_ref(), DEFAULT_PAPER_NAMESPACE)
     });
     let statements = timed("paper", &mut res, || {
-        read_pages(a.paper_pdf.as_deref(), a.paper_text.as_deref()).map(|pages| parse_statements(&pages, ANSWER_KEY_APPENDIX))
+        read_pages(a.paper_pdf.as_deref(), a.paper_text.as_deref())
+            .map(|pages| parse_statements(&pages, ANSWER_KEY_APPENDIX))
     })?;
     let (alignment, paper_flags) = timed("align", &mut res, || {
         let (rows, mut flags) = align(&statements, &lean.records);
-        let lits: HashMap<String, BTreeSet<u64>> = k.iter().map(|d| (d.name.clone(), d.type_nat_lits.clone())).collect();
+        let lits: HashMap<String, BTreeSet<u64>> =
+            k.iter().map(|d| (d.name.clone(), d.type_nat_lits.clone())).collect();
         flags.extend(paper_checks(&statements, &rows, &lean.records, &lean.route_edges, &lits));
         (rows, flags)
     });
@@ -82,7 +84,8 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
     }
     let path = audit_path(&p);
     std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, serde_json::to_string_pretty(&audit)?).with_context(|| format!("writing {}", path.display()))?;
+    std::fs::write(&path, serde_json::to_string_pretty(&audit)?)
+        .with_context(|| format!("writing {}", path.display()))?;
     Ok(audit)
 }
 
@@ -92,7 +95,9 @@ fn library_docs(p: &ProjectInfo, records: &[crate::model::DeclRecord], surface: 
     let modules = external_modules(p)?;
     let wanted: BTreeSet<&str> = records
         .iter()
-        .filter(|r| surface.contains(&r.src.name) || r.paper_tag.is_some() || r.src.name.starts_with(DEFAULT_PAPER_NAMESPACE))
+        .filter(|r| {
+            surface.contains(&r.src.name) || r.paper_tag.is_some() || r.src.name.starts_with(DEFAULT_PAPER_NAMESPACE)
+        })
         .flat_map(|r| r.type_externals.iter().map(String::as_str))
         .filter(|n| modules.contains_key(*n))
         .collect();
@@ -102,7 +107,8 @@ fn library_docs(p: &ProjectInfo, records: &[crate::model::DeclRecord], surface: 
     }
     let mathlib = p.dir.join(".lake/packages/mathlib");
     let docs: HashMap<String, Option<String>> = if mathlib.exists() {
-        let only_mathlib = by_module.iter().filter(|(m, _)| m.starts_with("Mathlib")).map(|(m, n)| (m.clone(), n.clone())).collect();
+        let only_mathlib =
+            by_module.iter().filter(|(m, _)| m.starts_with("Mathlib")).map(|(m, n)| (m.clone(), n.clone())).collect();
         read_library_decls(&mathlib, &only_mathlib)?.into_iter().map(|d| (d.name, d.docstring)).collect()
     } else {
         HashMap::new()
