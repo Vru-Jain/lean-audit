@@ -1,0 +1,141 @@
+//! The audit as written to `audit.json` and read by the report.
+
+use crate::kernel::{Binder, DeclKind};
+use crate::project::ProjectInfo;
+use crate::resources::StageResource;
+use crate::source::SrcDecl;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Severity {
+    Critical,
+    High,
+    Medium,
+    Low,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum FlagKind {
+    NonStandardAxiom,
+    OpaqueOnRoute,
+    ImplementedBy,
+    Extern,
+    NoLeanCounterpart,
+    Misquote,
+    TrustedDefOutsideStatement,
+    UnmatchedLeanTag,
+    HeaderNameMismatch,
+    DeadCode,
+    OffRoutePaper,
+    Duplicate,
+    UnusedHypothesis,
+    RouteCitedUnused,
+    RouteUsedUncited,
+    StandingHypothesis,
+    UniverseRestricted,
+    ConstantMismatch,
+    LargeProof,
+}
+
+impl FlagKind {
+    pub fn severity(self) -> Severity {
+        use FlagKind::*;
+        match self {
+            NonStandardAxiom | OpaqueOnRoute | ImplementedBy | Extern => Severity::Critical,
+            NoLeanCounterpart | Misquote | TrustedDefOutsideStatement | UnmatchedLeanTag | HeaderNameMismatch => {
+                Severity::High
+            }
+            DeadCode | OffRoutePaper | Duplicate | UnusedHypothesis | RouteCitedUnused | RouteUsedUncited
+            | StandingHypothesis | UniverseRestricted => Severity::Medium,
+            ConstantMismatch | LargeProof => Severity::Low,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Flag {
+    pub severity: Severity,
+    pub kind: FlagKind,
+    pub decl: Option<String>,
+    pub statement: Option<String>,
+    /// Filled from a fixed template with Lean or paper data.
+    pub detail: String,
+    pub heuristic: bool,
+}
+
+impl Flag {
+    pub fn new(kind: FlagKind, decl: Option<String>, statement: Option<String>, detail: String) -> Flag {
+        Flag {
+            severity: kind.severity(),
+            kind,
+            decl,
+            statement,
+            detail,
+            heuristic: matches!(kind, FlagKind::ConstantMismatch | FlagKind::LargeProof),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Statement {
+    /// e.g. "Lemma A.3"
+    pub id: String,
+    pub kind: String,
+    pub number: String,
+    pub title: Option<String>,
+    pub header_lean_name: Option<String>,
+    pub text: String,
+    pub proof: String,
+    pub page: u32,
+    pub cites: Vec<String>,
+    pub constants: BTreeSet<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AlignRow {
+    pub statement: String,
+    pub lean: Vec<String>,
+    /// "header" or "docstring-quote"
+    pub method: String,
+    pub score: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclRecord {
+    pub src: SrcDecl,
+    /// `None` when the declaration is not in the export (unreachable by construction).
+    pub kind: Option<DeclKind>,
+    pub reachable: bool,
+    pub doc_url: Option<String>,
+    /// (kind, label), e.g. ("Lemma", "lem:hubs")
+    pub paper_tag: Option<(String, String)>,
+    pub binders: Vec<Binder>,
+    pub uses: Vec<String>,
+    pub used_by: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BenchScores {
+    pub align_precision: f64,
+    pub align_recall: f64,
+    pub differences_caught: (u32, u32),
+    pub routes_caught: (u32, u32),
+    pub off_route_found: (u32, u32),
+    pub uncatchable: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Audit {
+    pub project: ProjectInfo,
+    pub decls: Vec<DeclRecord>,
+    pub statements: Vec<Statement>,
+    pub alignment: Vec<AlignRow>,
+    pub flags: Vec<Flag>,
+    pub route_edges: Vec<(String, String)>,
+    pub axioms: BTreeMap<String, Vec<String>>,
+    pub trusted_surface: Vec<String>,
+    pub trusted_lines: u32,
+    pub resources: Vec<StageResource>,
+    pub bench: Option<BenchScores>,
+}
