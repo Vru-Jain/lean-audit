@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 pub struct SrcDecl {
     /// Plain name (private names unmangled).
     pub name: String,
+    /// The name in the kernel environment, `_private.<Module>.0.<Name>` for private declarations.
+    pub kernel_name: String,
     pub module: String,
     pub file: PathBuf,
     /// 1-based, inclusive; starts at the docstring when there is one.
@@ -203,6 +205,7 @@ impl IleanFile {
             let (docstring, attributes, signature) = parse_chunk(&chunk);
             out.push(SrcDecl {
                 name,
+                kernel_name: kname.clone(),
                 module: self.module.clone(),
                 file: file.clone(),
                 lines: (start + 1, end + 1),

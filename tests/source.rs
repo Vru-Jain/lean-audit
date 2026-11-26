@@ -50,7 +50,7 @@ fn declarations_missing_from_ilean_decls_are_still_read() {
 #[test]
 fn private_names_resolve_to_plain_names() {
     let ds = read_project_decls(&fixture()).unwrap();
-    decl(&ds, "Slop.privateHelper");
+    assert_eq!(decl(&ds, "Slop.privateHelper").kernel_name, "_private.Slop.0.Slop.privateHelper");
     assert_eq!(normalize_decl_name("_private.Slop.0.Slop.privateHelper"), "Slop.privateHelper");
     assert_eq!(normalize_decl_name("_private.Paper.Prices.0.Paper.foo"), "Paper.foo");
     assert_eq!(normalize_decl_name("Slop.lem_base"), "Slop.lem_base");

@@ -5,7 +5,7 @@ use crate::graph::{paper_tag, DEFAULT_PAPER_NAMESPACE};
 use crate::hashidx::{index_theorem_types, write_index};
 use crate::project::ProjectInfo;
 use crate::resources::{timed, StageResource};
-use crate::source::read_project_decls;
+use crate::source::{read_project_decls, SrcDecl};
 use anyhow::{bail, Context, Result};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -124,6 +124,19 @@ fn build_lean4export(toolchain: &str) -> Result<PathBuf> {
     bail!("leanprover/lean4export has no release {} for toolchain {toolchain}", tags.join(" or "))
 }
 
+/// The roots plus every Paper-tagged or `Paper.`-namespaced declaration, by kernel name: lean4export looks
+/// private declarations up as `_private.<Module>.0.<Name>`.
+pub fn export_names(roots: &[String], decls: &[SrcDecl]) -> Vec<String> {
+    let mut names = roots.to_vec();
+    for d in decls {
+        let tagged = paper_tag(d.docstring.as_deref()).is_some() || d.name.starts_with(DEFAULT_PAPER_NAMESPACE);
+        if tagged && !names.contains(&d.kernel_name) {
+            names.push(d.kernel_name.clone());
+        }
+    }
+    names
+}
+
 fn export_to(mut c: Command, dir: &Path, out: &Path) -> Result<()> {
     c.current_dir(dir).stdout(File::create(out).with_context(|| format!("creating {}", out.display()))?);
     run(c, "lean4export")
@@ -141,13 +154,7 @@ pub fn prepare(p: &ProjectInfo, mathlib_index: bool, lean_threads: Option<usize>
     timed("build", &mut res, || run(lake_command(p, &["build"], lean_threads), "lake build"))?;
     let tool = timed("lean4export", &mut res, || build_lean4export(&p.toolchain))?;
 
-    let mut names = p.roots.clone();
-    for d in read_project_decls(p)? {
-        let tagged = paper_tag(d.docstring.as_deref()).is_some() || d.name.starts_with(DEFAULT_PAPER_NAMESPACE);
-        if tagged && !names.contains(&d.name) {
-            names.push(d.name);
-        }
-    }
+    let names = export_names(&p.roots, &read_project_decls(p)?);
     let out_dir = p.dir.join(".lake/lean-audit");
     std::fs::create_dir_all(&out_dir)?;
     let project_export = out_dir.join("project.ndjson");

@@ -1,6 +1,33 @@
-use lean_audit::prepare::{export_command, export_modules, lean4export_tags};
+use lean_audit::prepare::{export_command, export_modules, export_names, lean4export_tags};
 use lean_audit::project::load_project;
-use std::path::Path;
+use lean_audit::source::SrcDecl;
+use std::path::{Path, PathBuf};
+
+fn src(name: &str, kernel_name: &str, docstring: Option<&str>) -> SrcDecl {
+    SrcDecl {
+        name: name.into(),
+        kernel_name: kernel_name.into(),
+        module: "Paper.Identity".into(),
+        file: PathBuf::from("Paper/Identity.lean"),
+        lines: (1, 1),
+        docstring: docstring.map(String::from),
+        attributes: vec![],
+        signature: String::new(),
+    }
+}
+
+#[test]
+fn private_paper_declarations_export_by_kernel_name() {
+    let decls = [
+        src("Paper.tele", "_private.Paper.Identity.0.Paper.tele", None),
+        src("Aux.helper", "_private.Paper.Identity.0.Aux.helper", Some("**Paper: Lemma A.1.** x")),
+        src("Aux.plain", "Aux.plain", None),
+    ];
+    assert_eq!(
+        export_names(&["Solution.mainTheorem".into()], &decls),
+        ["Solution.mainTheorem", "_private.Paper.Identity.0.Paper.tele", "_private.Paper.Identity.0.Aux.helper"]
+    );
+}
 
 #[test]
 fn tags_fall_back_for_stable_patch_releases_only() {

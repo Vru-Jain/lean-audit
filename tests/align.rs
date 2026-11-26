@@ -101,6 +101,7 @@ fn record(name: &str, docstring: &str) -> DeclRecord {
     DeclRecord {
         src: SrcDecl {
             name: name.into(),
+            kernel_name: name.into(),
             module: "M".into(),
             file: PathBuf::from("M.lean"),
             lines: (1, 1),
