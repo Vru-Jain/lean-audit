@@ -1,0 +1,140 @@
+//! The analyze pipeline and the run summary.
+
+use crate::align::{align, paper_checks};
+use crate::graph::{analyze_lean, DEFAULT_PAPER_NAMESPACE};
+use crate::hashidx::{index_theorem_types, read_index};
+use crate::kernel::{load_export, recheck_export};
+use crate::model::{Audit, LibraryDoc, Severity};
+use crate::paper::{parse_statements, read_pages};
+use crate::project::{load_project, ProjectInfo};
+use crate::resources::{timed, StageResource};
+use crate::source::{external_modules, mathlib_doc_url, read_library_decls};
+use anyhow::{Context, Result};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
+
+/// Parsing stops at this appendix: it is the paper's own paper-to-Lean table, kept for the benchmark.
+pub const ANSWER_KEY_APPENDIX: &str = "Q";
+
+#[derive(Debug, Clone, Default)]
+pub struct AnalyzeArgs {
+    pub dir: PathBuf,
+    pub export: Option<PathBuf>,
+    pub paper_pdf: Option<PathBuf>,
+    pub paper_text: Option<PathBuf>,
+    pub library_index: Option<PathBuf>,
+    pub answer_key: Option<PathBuf>,
+    pub recheck: bool,
+}
+
+pub fn audit_path(p: &ProjectInfo) -> PathBuf {
+    p.dir.join(".lake/lean-audit/audit.json")
+}
+
+pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
+    let p = load_project(&a.dir)?;
+    let mut res: Vec<StageResource> = std::fs::read_to_string(p.dir.join(".lake/lean-audit/prepare-resources.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let export = a.export.clone().unwrap_or_else(|| p.dir.join(".lake/lean-audit/project.ndjson"));
+
+    let src = timed("source", &mut res, || crate::source::read_project_decls(&p))?;
+    if a.recheck {
+        timed("recheck", &mut res, || recheck_export(&export))?;
+    }
+    let k = timed("kernel", &mut res, || load_export(&export))?;
+    let project_idx = timed("index", &mut res, || index_theorem_types(&export))?;
+    let library_idx = a.library_index.as_deref().map(read_index).transpose()?;
+    let lean = timed("graph", &mut res, || {
+        analyze_lean(&p, &k, &src, &project_idx, library_idx.as_ref(), DEFAULT_PAPER_NAMESPACE)
+    });
+    let statements = timed("paper", &mut res, || {
+        read_pages(a.paper_pdf.as_deref(), a.paper_text.as_deref()).map(|pages| parse_statements(&pages, ANSWER_KEY_APPENDIX))
+    })?;
+    let (alignment, paper_flags) = timed("align", &mut res, || {
+        let (rows, mut flags) = align(&statements, &lean.records);
+        let lits: HashMap<String, BTreeSet<u64>> = k.iter().map(|d| (d.name.clone(), d.type_nat_lits.clone())).collect();
+        flags.extend(paper_checks(&statements, &rows, &lean.records, &lean.route_edges, &lits));
+        (rows, flags)
+    });
+    let library = timed("library", &mut res, || library_docs(&p, &lean.records, &lean.trusted_surface))?;
+
+    let mut flags = lean.flags;
+    flags.extend(paper_flags);
+    flags.sort_by(|a, b| (a.severity, a.kind, &a.statement, &a.decl).cmp(&(b.severity, b.kind, &b.statement, &b.decl)));
+    let audit = Audit {
+        project: p.clone(),
+        decls: lean.records,
+        statements,
+        alignment,
+        flags,
+        route_edges: lean.route_edges,
+        axioms: lean.axioms,
+        trusted_surface: lean.trusted_surface,
+        trusted_lines: lean.trusted_lines,
+        resources: res,
+        library,
+        bench: None,
+    };
+    let path = audit_path(&p);
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(&path, serde_json::to_string_pretty(&audit)?).with_context(|| format!("writing {}", path.display()))?;
+    Ok(audit)
+}
+
+/// Doc links for the external constants in the trusted surface and in Paper-tagged statements, with
+/// docstrings read from the Mathlib package when its `.ilean` files are present.
+fn library_docs(p: &ProjectInfo, records: &[crate::model::DeclRecord], surface: &[String]) -> Result<Vec<LibraryDoc>> {
+    let modules = external_modules(p)?;
+    let wanted: BTreeSet<&str> = records
+        .iter()
+        .filter(|r| surface.contains(&r.src.name) || r.paper_tag.is_some() || r.src.name.starts_with(DEFAULT_PAPER_NAMESPACE))
+        .flat_map(|r| r.type_externals.iter().map(String::as_str))
+        .filter(|n| modules.contains_key(*n))
+        .collect();
+    let mut by_module: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for n in &wanted {
+        by_module.entry(modules[*n].clone()).or_default().insert(n.to_string());
+    }
+    let mathlib = p.dir.join(".lake/packages/mathlib");
+    let docs: HashMap<String, Option<String>> = if mathlib.exists() {
+        let only_mathlib = by_module.iter().filter(|(m, _)| m.starts_with("Mathlib")).map(|(m, n)| (m.clone(), n.clone())).collect();
+        read_library_decls(&mathlib, &only_mathlib)?.into_iter().map(|d| (d.name, d.docstring)).collect()
+    } else {
+        HashMap::new()
+    };
+    Ok(wanted
+        .into_iter()
+        .map(|n| LibraryDoc {
+            name: n.to_string(),
+            module: modules[n].clone(),
+            docstring: docs.get(n).cloned().flatten(),
+            doc_url: mathlib_doc_url(&modules[n], n),
+        })
+        .collect())
+}
+
+pub fn summary(a: &Audit) -> String {
+    let mut by_sev: BTreeMap<Severity, usize> = BTreeMap::new();
+    for f in &a.flags {
+        *by_sev.entry(f.severity).or_default() += 1;
+    }
+    let mut out = String::new();
+    out.push_str(&format!(
+        "{} declarations, {} paper statements, {} aligned, trusted surface {} declarations ({} lines)\n",
+        a.decls.len(),
+        a.statements.len(),
+        a.alignment.len(),
+        a.trusted_surface.len(),
+        a.trusted_lines
+    ));
+    for (s, n) in by_sev {
+        out.push_str(&format!("{s:?}: {n}\n"));
+    }
+    for r in &a.resources {
+        let mem = r.peak_rss_bytes.map_or("?".into(), |b| format!("{} MB", b / 1_000_000));
+        out.push_str(&format!("  {:<15} {:>8} ms  peak {mem}\n", r.stage, r.wall_ms));
+    }
+    out
+}

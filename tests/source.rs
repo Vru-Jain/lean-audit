@@ -80,9 +80,16 @@ fn doc_url() {
 #[test]
 fn library_reader_keeps_only_requested_names() {
     let p = fixture();
-    let names = ["Slop.lem_base".to_string()].into_iter().collect();
+    let names = [("Slop".to_string(), ["Slop.lem_base".to_string()].into_iter().collect())].into_iter().collect();
     let ds = lean_audit::source::read_library_decls(&p.dir, &names).unwrap();
     assert_eq!(ds.len(), 1);
     assert_eq!(ds[0].name, "Slop.lem_base");
     assert_eq!(ds[0].signature, "theorem lem_base (n : Nat) : n = n");
+}
+
+#[test]
+fn external_constants_carry_their_modules() {
+    let m = lean_audit::source::external_modules(&fixture()).unwrap();
+    assert_eq!(m.get("Nat.add_comm").map(String::as_str), Some("Init.Data.Nat.Basic"));
+    assert!(!m.contains_key("Slop.lem_base"), "project names are not external");
 }

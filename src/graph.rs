@@ -17,6 +17,9 @@ pub struct LeanAnalysis {
     pub flags: Vec<Flag>,
 }
 
+/// Namespace whose declarations count as Paper-level even without a docstring tag.
+pub const DEFAULT_PAPER_NAMESPACE: &str = "Paper.";
+
 /// Proofs above this many distinct term nodes, and above the 99th percentile of the project, are flagged.
 const LARGE_PROOF_FLOOR: u64 = 5_000;
 

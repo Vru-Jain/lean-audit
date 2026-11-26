@@ -55,6 +55,7 @@ fn audit_round_trips_through_json() {
         trusted_surface: vec!["C.def".into()],
         trusted_lines: 12,
         resources: vec![],
+        library: vec![],
         bench: None,
     };
     let s = serde_json::to_string(&a).unwrap();

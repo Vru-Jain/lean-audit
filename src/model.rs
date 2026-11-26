@@ -139,5 +139,15 @@ pub struct Audit {
     pub trusted_surface: Vec<String>,
     pub trusted_lines: u32,
     pub resources: Vec<StageResource>,
+    /// Mathlib and core constants named in the trusted surface and in Paper-tagged statements.
+    pub library: Vec<LibraryDoc>,
     pub bench: Option<BenchScores>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryDoc {
+    pub name: String,
+    pub module: String,
+    pub docstring: Option<String>,
+    pub doc_url: String,
 }

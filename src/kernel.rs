@@ -307,3 +307,18 @@ fn mark_props<'t, 'p: 't>(
         }
     }
 }
+
+/// Re-checks every declaration of the export with nanoda's kernel. nanoda reports errors by panicking.
+pub fn recheck_export(path: &Path) -> Result<()> {
+    let cfg: Config = serde_json::from_value(serde_json::json!({
+        "export_file_path": path,
+        "permitted_axioms": ["propext", "Classical.choice", "Quot.sound", "Lean.trustCompiler"],
+        "unpermitted_axiom_hard_error": false,
+        "nat_extension": true,
+        "string_extension": true,
+        "print_axioms": false
+    }))?;
+    let (ef, _skipped) = cfg.to_export_file().map_err(|e| anyhow!("reading {}: {e}", path.display()))?;
+    catch_unwind(AssertUnwindSafe(|| ef.check_all_declars()))
+        .map_err(|_| anyhow!("nanoda rejected a declaration in {}", path.display()))
+}

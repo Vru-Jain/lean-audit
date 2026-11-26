@@ -33,3 +33,15 @@ pub fn peak_rss_bytes() -> Option<u64> {
     // macOS reports bytes, Linux kilobytes.
     Some(if cfg!(target_os = "macos") { v } else { v * 1024 })
 }
+
+/// Runs `f`, appending its wall time and the process's peak memory so far under `stage`.
+pub fn timed<T>(stage: &str, out: &mut Vec<StageResource>, f: impl FnOnce() -> T) -> T {
+    let start = std::time::Instant::now();
+    let v = f();
+    out.push(StageResource {
+        stage: stage.to_string(),
+        wall_ms: start.elapsed().as_millis() as u64,
+        peak_rss_bytes: peak_rss_bytes(),
+    });
+    v
+}

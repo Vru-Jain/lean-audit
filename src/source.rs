@@ -4,7 +4,7 @@
 use crate::project::ProjectInfo;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,13 +32,32 @@ pub fn read_project_decls(p: &ProjectInfo) -> Result<Vec<SrcDecl>> {
     Ok(out)
 }
 
-/// The same reader over a dependency package (e.g. `.lake/packages/mathlib`), limited to `names`.
-pub fn read_library_decls(package_dir: &Path, names: &BTreeSet<String>) -> Result<Vec<SrcDecl>> {
+/// The same reader over a dependency package (e.g. `.lake/packages/mathlib`), limited to the named declarations
+/// of the named modules, so only those modules' `.ilean` files are read.
+pub fn read_library_decls(package_dir: &Path, names_by_module: &BTreeMap<String, BTreeSet<String>>) -> Result<Vec<SrcDecl>> {
     let mut out = Vec::new();
-    for ilean in ilean_files(&package_dir.join(".lake/build/lib/lean"))? {
+    for (module, names) in names_by_module {
+        let ilean = package_dir.join(".lake/build/lib/lean").join(format!("{}.ilean", module.replace('.', "/")));
+        if !ilean.exists() {
+            continue;
+        }
+        out.extend(IleanFile::read(&ilean)?.decls(package_dir, |n| names.contains(n))?);
+    }
+    Ok(out)
+}
+
+/// External constants (Mathlib, core) the project's sources mention, with the module defining each.
+pub fn external_modules(p: &ProjectInfo) -> Result<HashMap<String, String>> {
+    let mut out = HashMap::new();
+    for ilean in ilean_files(&p.dir.join(".lake/build/lib/lean"))? {
         let f = IleanFile::read(&ilean)?;
-        if f.defines_any(names) {
-            out.extend(f.decls(package_dir, |n| names.contains(n))?);
+        let root = f.module.split('.').next().unwrap_or_default();
+        if p.libs.iter().any(|l| l == root) {
+            for (n, m) in f.external {
+                if !p.libs.iter().any(|l| m.split('.').next() == Some(l.as_str())) {
+                    out.insert(n, m);
+                }
+            }
         }
     }
     Ok(out)
@@ -132,6 +151,8 @@ struct IleanFile {
     full: HashMap<String, (u32, u32)>,
     /// Kernel names defined in this module, with the 0-based line of the name.
     defined: Vec<(String, u32)>,
+    /// Constants used here but defined elsewhere: (name, defining module).
+    external: Vec<(String, String)>,
 }
 
 impl IleanFile {
@@ -140,9 +161,15 @@ impl IleanFile {
         let j: IleanJson = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
         let full = j.decls.iter().filter(|(_, r)| r.len() >= 4).map(|(n, r)| (n.clone(), (r[0], r[2]))).collect();
         let mut defined = Vec::new();
+        let mut external = Vec::new();
         for (key, info) in &j.references {
-            let Some(def) = &info.definition else { continue };
             let Ok(RefKey { c: Some(c) }) = serde_json::from_str::<RefKey>(key) else { continue };
+            let Some(def) = &info.definition else {
+                if c.m != j.module {
+                    external.push((c.n, c.m));
+                }
+                continue;
+            };
             if c.m == j.module {
                 if let Some(line) = def.first().and_then(|v| v.as_u64()) {
                     defined.push((c.n, line as u32));
@@ -150,11 +177,7 @@ impl IleanFile {
             }
         }
         defined.sort_by_key(|(_, l)| *l);
-        Ok(IleanFile { module: j.module, full, defined })
-    }
-
-    fn defines_any(&self, names: &BTreeSet<String>) -> bool {
-        self.defined.iter().any(|(n, _)| names.contains(&normalize_decl_name(n)))
+        Ok(IleanFile { module: j.module, full, defined, external })
     }
 
     fn decls(&self, src_root: &Path, keep: impl Fn(&str) -> bool) -> Result<Vec<SrcDecl>> {

@@ -1,0 +1,168 @@
+//! Builds the target and writes its kernel exports by shelling out to `lake` and `lean4export`. No Lean
+//! code of ours runs; elan is never installed by this tool.
+
+use crate::graph::{paper_tag, DEFAULT_PAPER_NAMESPACE};
+use crate::hashidx::{index_theorem_types, write_index};
+use crate::project::ProjectInfo;
+use crate::resources::{timed, StageResource};
+use crate::source::read_project_decls;
+use anyhow::{bail, Context, Result};
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const LEAN4EXPORT_URL: &str = "https://github.com/leanprover/lean4export.git";
+/// Windows caps a command line at 32 767 characters; stay well under it.
+const MAX_COMMAND_LINE: usize = 30_000;
+
+#[derive(Debug, Clone)]
+pub struct PrepareOut {
+    pub project_export: PathBuf,
+    pub project_index: PathBuf,
+    pub library_index: Option<PathBuf>,
+    pub resources: Vec<StageResource>,
+}
+
+/// `v<version>`, then `v<major>.<minor>.0` for a stable patch release (release candidates never fall back).
+pub fn lean4export_tags(toolchain: &str) -> Vec<String> {
+    let v = toolchain.rsplit(':').next().unwrap_or(toolchain).to_string();
+    let mut tags = vec![v.clone()];
+    if !v.contains('-') {
+        if let Some((major_minor, patch)) = v.rsplit_once('.') {
+            if patch != "0" && patch.parse::<u32>().is_ok() {
+                tags.push(format!("{major_minor}.0"));
+            }
+        }
+    }
+    tags
+}
+
+pub fn export_command(lean4export: &Path, modules: &[String], names: &[String]) -> Result<Command> {
+    let len = "lake env --".len()
+        + lean4export.as_os_str().len()
+        + modules.iter().chain(names).map(|s| s.len() + 1).sum::<usize>();
+    if len > MAX_COMMAND_LINE {
+        bail!(
+            "export command line too long ({len} characters, limit {MAX_COMMAND_LINE}) for {} declaration names",
+            names.len()
+        );
+    }
+    let mut c = Command::new("lake");
+    c.arg("env").arg(lean4export).args(modules);
+    if !names.is_empty() {
+        c.arg("--").args(names);
+    }
+    Ok(c)
+}
+
+/// The solution module and every library root that exists as a file, without the challenge module when it
+/// is separate (it restates the solution's theorems under the same names).
+pub fn export_modules(p: &ProjectInfo) -> Vec<String> {
+    let mut out = vec![p.solution_module.clone()];
+    for lib in &p.libs {
+        let separate_challenge = *lib == p.challenge_module && p.challenge_module != p.solution_module;
+        if !separate_challenge && p.dir.join(format!("{lib}.lean")).exists() && !out.contains(lib) {
+            out.push(lib.clone());
+        }
+    }
+    out
+}
+
+fn run(mut c: Command, what: &str) -> Result<()> {
+    let status = c.status().with_context(|| format!("starting {what}"))?;
+    if !status.success() {
+        bail!("{what} failed with {status}");
+    }
+    Ok(())
+}
+
+fn lake(p: &ProjectInfo, args: &[&str]) -> Command {
+    let mut c = Command::new("lake");
+    c.args(args).current_dir(&p.dir);
+    c
+}
+
+fn cache_dir() -> Result<PathBuf> {
+    Ok(dirs::data_local_dir().context("no local data directory")?.join("lean-audit"))
+}
+
+fn mathlib_rev(p: &ProjectInfo) -> Option<String> {
+    let m: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p.dir.join("lake-manifest.json")).ok()?).ok()?;
+    m["packages"].as_array()?.iter().find(|x| x["name"] == "mathlib")?["rev"].as_str().map(String::from)
+}
+
+fn build_lean4export(toolchain: &str) -> Result<PathBuf> {
+    let tags = lean4export_tags(toolchain);
+    for tag in &tags {
+        let dir = cache_dir()?.join("tools").join(format!("lean4export-{tag}"));
+        if !dir.join(".git").exists() {
+            let ok = Command::new("git")
+                .args(["clone", "--quiet", "--filter=blob:none", "--branch", tag, LEAN4EXPORT_URL])
+                .arg(&dir)
+                .status()
+                .context("starting git")?
+                .success();
+            if !ok {
+                continue;
+            }
+        }
+        let own = std::fs::read_to_string(dir.join("lean-toolchain")).unwrap_or_default();
+        let mut c = Command::new("lake");
+        if own.trim() != toolchain {
+            c.arg(format!("+{toolchain}"));
+        }
+        c.args(["build", "lean4export"]).current_dir(&dir);
+        run(c, "building lean4export")?;
+        return Ok(dir.join(".lake/build/bin").join(format!("lean4export{}", std::env::consts::EXE_SUFFIX)));
+    }
+    bail!("leanprover/lean4export has no release {} for toolchain {toolchain}", tags.join(" or "))
+}
+
+fn export_to(mut c: Command, dir: &Path, out: &Path) -> Result<()> {
+    c.current_dir(dir).stdout(File::create(out).with_context(|| format!("creating {}", out.display()))?);
+    run(c, "lean4export")
+}
+
+pub fn prepare(p: &ProjectInfo, mathlib_index: bool) -> Result<PrepareOut> {
+    if Command::new("elan").arg("--version").output().is_err() {
+        bail!("elan is not installed; install it from https://github.com/leanprover/elan (on Windows: winget install Lean.Elan), then rerun");
+    }
+    let mut res = Vec::new();
+    let rev = mathlib_rev(p);
+    if rev.is_some() {
+        timed("cache", &mut res, || run(lake(p, &["exe", "cache", "get"]), "lake exe cache get"))?;
+    }
+    timed("build", &mut res, || run(lake(p, &["build"]), "lake build"))?;
+    let tool = timed("lean4export", &mut res, || build_lean4export(&p.toolchain))?;
+
+    let mut names = p.roots.clone();
+    for d in read_project_decls(p)? {
+        let tagged = paper_tag(d.docstring.as_deref()).is_some() || d.name.starts_with(DEFAULT_PAPER_NAMESPACE);
+        if tagged && !names.contains(&d.name) {
+            names.push(d.name);
+        }
+    }
+    let out_dir = p.dir.join(".lake/lean-audit");
+    std::fs::create_dir_all(&out_dir)?;
+    let project_export = out_dir.join("project.ndjson");
+    let project_index = out_dir.join("project.idx");
+    timed("export", &mut res, || export_to(export_command(&tool, &export_modules(p), &names)?, &p.dir, &project_export))?;
+    timed("project-index", &mut res, || write_index(&index_theorem_types(&project_export)?, &project_index))?;
+
+    let mut library_index = None;
+    if mathlib_index {
+        let rev = rev.context("--mathlib-index needs mathlib in lake-manifest.json")?;
+        let idx = cache_dir()?.join(format!("mathlib-{rev}.idx"));
+        if !idx.exists() {
+            let ndjson = cache_dir()?.join(format!("mathlib-{rev}.ndjson"));
+            timed("mathlib-export", &mut res, || {
+                export_to(export_command(&tool, &["Mathlib".into()], &[])?, &p.dir, &ndjson)
+            })?;
+            timed("mathlib-index", &mut res, || write_index(&index_theorem_types(&ndjson)?, &idx))?;
+            std::fs::remove_file(&ndjson).ok();
+        }
+        library_index = Some(idx);
+    }
+    std::fs::write(out_dir.join("prepare-resources.json"), serde_json::to_string_pretty(&res)?)?;
+    Ok(PrepareOut { project_export, project_index, library_index, resources: res })
+}
