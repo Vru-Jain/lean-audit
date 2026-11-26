@@ -1,0 +1,278 @@
+//! Declaration positions from the build's `.ilean` files, and docstrings, attributes and signatures from the
+//! `.lean` sources. Layout of `.ilean` v5 is recorded in docs/notes/toolchain.md.
+
+use crate::project::ProjectInfo;
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SrcDecl {
+    /// Plain name (private names unmangled).
+    pub name: String,
+    pub module: String,
+    pub file: PathBuf,
+    /// 1-based, inclusive; starts at the docstring when there is one.
+    pub lines: (u32, u32),
+    pub docstring: Option<String>,
+    pub attributes: Vec<String>,
+    pub signature: String,
+}
+
+pub fn read_project_decls(p: &ProjectInfo) -> Result<Vec<SrcDecl>> {
+    let mut out = Vec::new();
+    for ilean in ilean_files(&p.dir.join(".lake/build/lib/lean"))? {
+        let f = IleanFile::read(&ilean)?;
+        let root = f.module.split('.').next().unwrap_or_default();
+        if p.libs.iter().any(|l| l == root) {
+            out.extend(f.decls(&p.dir, |_| true)?);
+        }
+    }
+    Ok(out)
+}
+
+/// The same reader over a dependency package (e.g. `.lake/packages/mathlib`), limited to `names`.
+pub fn read_library_decls(package_dir: &Path, names: &BTreeSet<String>) -> Result<Vec<SrcDecl>> {
+    let mut out = Vec::new();
+    for ilean in ilean_files(&package_dir.join(".lake/build/lib/lean"))? {
+        let f = IleanFile::read(&ilean)?;
+        if f.defines_any(names) {
+            out.extend(f.decls(package_dir, |n| names.contains(n))?);
+        }
+    }
+    Ok(out)
+}
+
+pub fn mathlib_doc_url(module: &str, name: &str) -> String {
+    format!("https://leanprover-community.github.io/mathlib4_docs/{}.html#{name}", module.replace('.', "/"))
+}
+
+/// `_private.<Module>.0.<Name>` to `<Name>`.
+pub fn normalize_decl_name(kernel_name: &str) -> String {
+    match kernel_name.strip_prefix("_private.").and_then(|r| r.split_once(".0.")) {
+        Some((_, rest)) => rest.to_string(),
+        None => kernel_name.to_string(),
+    }
+}
+
+pub fn module_header(p: &ProjectInfo, module: &str) -> Result<Option<String>> {
+    let text = read_source(&p.dir, module)?;
+    Ok(text.find("/-!").and_then(|s| {
+        let body = &text[s + 3..];
+        body.find("-/").map(|e| body[..e].trim().to_string())
+    }))
+}
+
+pub fn project_imports(p: &ProjectInfo, module: &str) -> Result<Vec<String>> {
+    let text = read_source(&p.dir, module)?;
+    Ok(text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("import "))
+        .map(|m| m.trim().to_string())
+        .filter(|m| p.libs.iter().any(|l| m.split('.').next() == Some(l.as_str())))
+        .collect())
+}
+
+fn source_path(root: &Path, module: &str) -> PathBuf {
+    root.join(format!("{}.lean", module.replace('.', "/")))
+}
+
+fn read_source(root: &Path, module: &str) -> Result<String> {
+    let path = source_path(root, module);
+    std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
+}
+
+fn ilean_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let entries = std::fs::read_dir(&d).with_context(|| format!("listing {}", d.display()))?;
+        for e in entries {
+            let path = e?.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|x| x == "ilean") {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+struct IleanJson {
+    module: String,
+    #[serde(default)]
+    decls: HashMap<String, Vec<u32>>,
+    #[serde(default)]
+    references: HashMap<String, RefInfo>,
+}
+
+#[derive(Deserialize)]
+struct RefInfo {
+    definition: Option<Vec<serde_json::Value>>,
+}
+
+#[derive(Deserialize)]
+struct RefKey {
+    c: Option<ConstRef>,
+}
+
+#[derive(Deserialize)]
+struct ConstRef {
+    m: String,
+    n: String,
+}
+
+struct IleanFile {
+    module: String,
+    /// Kernel name to 0-based full range (start line, end line), when listed in `decls`.
+    full: HashMap<String, (u32, u32)>,
+    /// Kernel names defined in this module, with the 0-based line of the name.
+    defined: Vec<(String, u32)>,
+}
+
+impl IleanFile {
+    fn read(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let j: IleanJson = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        let full = j.decls.iter().filter(|(_, r)| r.len() >= 4).map(|(n, r)| (n.clone(), (r[0], r[2]))).collect();
+        let mut defined = Vec::new();
+        for (key, info) in &j.references {
+            let Some(def) = &info.definition else { continue };
+            let Ok(RefKey { c: Some(c) }) = serde_json::from_str::<RefKey>(key) else { continue };
+            if c.m == j.module {
+                if let Some(line) = def.first().and_then(|v| v.as_u64()) {
+                    defined.push((c.n, line as u32));
+                }
+            }
+        }
+        defined.sort_by_key(|(_, l)| *l);
+        Ok(IleanFile { module: j.module, full, defined })
+    }
+
+    fn defines_any(&self, names: &BTreeSet<String>) -> bool {
+        self.defined.iter().any(|(n, _)| names.contains(&normalize_decl_name(n)))
+    }
+
+    fn decls(&self, src_root: &Path, keep: impl Fn(&str) -> bool) -> Result<Vec<SrcDecl>> {
+        let file = source_path(src_root, &self.module);
+        let text = std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
+        let lines: Vec<&str> = text.lines().collect();
+        let starts: Vec<u32> = self.defined.iter().map(|(_, l)| *l).collect();
+        let mut out = Vec::new();
+        for (kname, sel) in &self.defined {
+            let name = normalize_decl_name(kname);
+            if !keep(&name) {
+                continue;
+            }
+            let (start, end) = match self.full.get(kname) {
+                Some(&r) => r,
+                None => derive_range(&lines, *sel, &starts),
+            };
+            let end = end.min(lines.len().saturating_sub(1) as u32);
+            let chunk = lines[start as usize..=end as usize].join("\n");
+            let (docstring, attributes, signature) = parse_chunk(&chunk);
+            out.push(SrcDecl {
+                name,
+                module: self.module.clone(),
+                file: file.clone(),
+                lines: (start + 1, end + 1),
+                docstring,
+                attributes,
+                signature,
+            });
+        }
+        Ok(out)
+    }
+}
+
+/// For declarations `.ilean` lists only by name: back over attributes and a docstring, forward to the line
+/// before the next declaration, without trailing blank lines.
+fn derive_range(lines: &[&str], sel: u32, starts: &[u32]) -> (u32, u32) {
+    let mut start = sel as usize;
+    loop {
+        let Some(prev) = start.checked_sub(1).map(|i| lines[i].trim()) else { break };
+        if prev.starts_with("@[") {
+            start -= 1;
+        } else if prev.ends_with("-/") {
+            while start > 0 && !lines[start - 1].contains("/--") {
+                start -= 1;
+            }
+            start = start.saturating_sub(1);
+            break;
+        } else {
+            break;
+        }
+    }
+    let next = starts.iter().copied().filter(|&s| s > sel).min().map_or(lines.len(), |s| s as usize);
+    let mut end = next.saturating_sub(1).max(sel as usize);
+    while end > sel as usize && lines[end].trim().is_empty() {
+        end -= 1;
+    }
+    (start as u32, end as u32)
+}
+
+/// Splits a declaration's source into docstring, attributes and signature (up to the top-level `:=`, the
+/// first pattern-matching arm, or `where`).
+fn parse_chunk(chunk: &str) -> (Option<String>, Vec<String>, String) {
+    let mut rest = chunk.trim_start();
+    let mut docstring = None;
+    if let Some(after) = rest.strip_prefix("/--") {
+        if let Some(e) = after.find("-/") {
+            docstring = Some(after[..e].trim().to_string());
+            rest = after[e + 2..].trim_start();
+        }
+    }
+    let mut attributes = Vec::new();
+    while let Some(after) = rest.strip_prefix("@[") {
+        let close = closing_bracket(after).unwrap_or(after.len());
+        attributes.extend(after[..close].split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()));
+        rest = after.get(close + 1..).unwrap_or("").trim_start();
+    }
+    (docstring, attributes, signature_of(rest))
+}
+
+fn closing_bracket(s: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    for (i, c) in s.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' if depth == 0 => return Some(i),
+            ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn signature_of(s: &str) -> String {
+    let mut depth = 0i32;
+    let mut line_start = true;
+    let mut prev = ' ';
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' | '[' | '{' | '⟨' => depth += 1,
+            ')' | ']' | '}' | '⟩' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            let tail = &s[i..];
+            let at_where = prev.is_whitespace()
+                && tail.starts_with("where")
+                && tail[5..].chars().next().is_none_or(char::is_whitespace);
+            if tail.starts_with(":=") || (line_start && c == '|') || at_where {
+                return s[..i].trim_end().to_string();
+            }
+        }
+        if c == '\n' {
+            line_start = true;
+        } else if !c.is_whitespace() {
+            line_start = false;
+        }
+        prev = c;
+    }
+    s.trim_end().to_string()
+}

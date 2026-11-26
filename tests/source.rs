@@ -1,0 +1,88 @@
+use lean_audit::project::load_project;
+use lean_audit::source::{
+    mathlib_doc_url, module_header, normalize_decl_name, project_imports, read_project_decls, SrcDecl,
+};
+use std::path::Path;
+
+/// The fixture's `.ilean` is committed under tests/; put it where `lake build` would.
+fn fixture() -> lean_audit::project::ProjectInfo {
+    let dir = Path::new("fixtures/slop");
+    let built = dir.join(".lake/build/lib/lean/Slop.ilean");
+    if !built.exists() {
+        std::fs::create_dir_all(built.parent().unwrap()).unwrap();
+        std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
+    }
+    load_project(dir).unwrap()
+}
+
+fn decl<'a>(ds: &'a [SrcDecl], name: &str) -> &'a SrcDecl {
+    ds.iter().find(|d| d.name == name).unwrap_or_else(|| panic!("{name} not read"))
+}
+
+#[test]
+fn project_metadata() {
+    let p = fixture();
+    assert_eq!(p.roots, vec!["Slop.thm_main".to_string()]);
+    assert_eq!(p.libs, vec!["Slop".to_string()]);
+    assert_eq!(p.toolchain, "leanprover/lean4:v4.33.1");
+    assert_eq!(p.challenge_module, "Slop");
+}
+
+#[test]
+fn docstring_and_signature() {
+    let ds = read_project_decls(&fixture()).unwrap();
+    let b = decl(&ds, "Slop.lem_bound");
+    assert!(b.docstring.as_deref().unwrap().starts_with("**Paper: Lemma lem:bound.**"));
+    assert_eq!(b.signature, "theorem lem_bound : 14 ≤ 14");
+    assert_eq!(b.module, "Slop");
+    assert_eq!(b.lines, (11, 12));
+}
+
+#[test]
+fn declarations_missing_from_ilean_decls_are_still_read() {
+    let ds = read_project_decls(&fixture()).unwrap();
+    let n = decl(&ds, "Slop.usesNative");
+    assert_eq!(n.signature, "theorem usesNative : 10 < 20");
+    assert_eq!(n.lines.0, 26);
+    assert!(n.docstring.is_none());
+}
+
+#[test]
+fn private_names_resolve_to_plain_names() {
+    let ds = read_project_decls(&fixture()).unwrap();
+    decl(&ds, "Slop.privateHelper");
+    assert_eq!(normalize_decl_name("_private.Slop.0.Slop.privateHelper"), "Slop.privateHelper");
+    assert_eq!(normalize_decl_name("_private.Paper.Prices.0.Paper.foo"), "Paper.foo");
+    assert_eq!(normalize_decl_name("Slop.lem_base"), "Slop.lem_base");
+}
+
+#[test]
+fn pattern_matching_signature_stops_at_first_arm() {
+    let ds = read_project_decls(&fixture()).unwrap();
+    assert_eq!(decl(&ds, "Slop.matchy").signature, "def matchy : Nat → Nat");
+}
+
+#[test]
+fn header_and_imports() {
+    let p = fixture();
+    assert!(module_header(&p, "Slop").unwrap().unwrap().contains("Slop fixture"));
+    assert!(project_imports(&p, "Slop").unwrap().is_empty());
+}
+
+#[test]
+fn doc_url() {
+    assert_eq!(
+        mathlib_doc_url("Mathlib.NumberTheory.LSeries.RiemannZeta", "riemannZeta"),
+        "https://leanprover-community.github.io/mathlib4_docs/Mathlib/NumberTheory/LSeries/RiemannZeta.html#riemannZeta"
+    );
+}
+
+#[test]
+fn library_reader_keeps_only_requested_names() {
+    let p = fixture();
+    let names = ["Slop.lem_base".to_string()].into_iter().collect();
+    let ds = lean_audit::source::read_library_decls(&p.dir, &names).unwrap();
+    assert_eq!(ds.len(), 1);
+    assert_eq!(ds[0].name, "Slop.lem_base");
+    assert_eq!(ds[0].signature, "theorem lem_base (n : Nat) : n = n");
+}
