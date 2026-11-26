@@ -30,3 +30,13 @@ fn export_modules_skip_the_challenge_and_missing_roots() {
     // The fixture's challenge and solution are the same module, so it stays.
     assert_eq!(export_modules(&p), ["Slop"]);
 }
+
+#[test]
+fn lean_threads_cap_the_build() {
+    let p = load_project(Path::new("fixtures/slop")).unwrap();
+    let c = lean_audit::prepare::lake_command(&p, &["build"], Some(1));
+    let env: Vec<_> = c.get_envs().map(|(k, v)| (k.to_os_string(), v.map(|v| v.to_os_string()))).collect();
+    assert!(env.contains(&("LEAN_NUM_THREADS".into(), Some("1".into()))), "{env:?}");
+    let c = lean_audit::prepare::lake_command(&p, &["build"], None);
+    assert_eq!(c.get_envs().count(), 0, "no override unless asked");
+}

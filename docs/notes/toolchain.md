@@ -52,3 +52,14 @@ Top-level keys: `version`, `module`, `directImports`, `decls`, `references`.
   Some lines come out with words reordered, e.g. page 2 "type, such asThe full proofs ...".
   pdf_oxide's `extract_text_lines` orders better but inserts spaces before punctuation, and only 11 headers match.
 - `--paper-text` takes a form-feed-separated text file for papers the built-in reader handles badly.
+
+## Building vp-vnp on a 16 GB Windows laptop
+
+- `lake exe cache get`: 8690 Mathlib files, about 13 minutes at this connection's speed.
+- Default `lake build` (12 logical CPUs, so about 12 Lean processes at once) fails on 27 leaf modules with
+  `failed to read file '...olean(.private)'`, on a different import file each time. `LEAN_NUM_THREADS=3`
+  fails the same 27. `LEAN_NUM_THREADS=1 lake build Nc.Tow.Rank` succeeds (416 s for the module).
+- Cause, as far as measured: Windows commit charge. Commit limit 21.5 GB (16 GB RAM + 5.9 GB pagefile), only
+  4.2 GB free with the desktop apps running; a Lean process compiling against `import Mathlib` needs about that
+  much, so only one fits. A plain `lean` run of `import Mathlib` (no `-o`) succeeds alongside.
+- `prepare --lean-threads 1` reproduces the working setting; a larger pagefile would allow more.

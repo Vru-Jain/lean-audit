@@ -36,6 +36,9 @@ enum Cmd {
         /// Also export and index all of Mathlib for duplicate detection (cached per Mathlib revision).
         #[arg(long)]
         mathlib_index: bool,
+        /// Cap Lean's threads and Lake's parallel modules (each Lean process importing Mathlib needs several GB).
+        #[arg(long)]
+        lean_threads: Option<usize>,
     },
     /// Analyze a prepared project and write .lake/lean-audit/audit.json.
     Analyze {
@@ -56,13 +59,15 @@ enum Cmd {
         paper: PaperArgs,
         #[arg(long)]
         mathlib_index: bool,
+        #[arg(long)]
+        lean_threads: Option<usize>,
     },
 }
 
 fn main() -> Result<()> {
     match Cli::parse().cmd {
-        Cmd::Prepare { dir, mathlib_index } => {
-            let out = prepare(&load_project(&dir)?, mathlib_index)?;
+        Cmd::Prepare { dir, mathlib_index, lean_threads } => {
+            let out = prepare(&load_project(&dir)?, mathlib_index, lean_threads)?;
             println!("export: {}", out.project_export.display());
             if let Some(i) = out.library_index {
                 println!("library index: {}", i.display());
@@ -80,8 +85,8 @@ fn main() -> Result<()> {
             })?;
             print!("{}", summary(&a));
         }
-        Cmd::Run { dir, paper, mathlib_index } => {
-            let out = prepare(&load_project(&dir)?, mathlib_index)?;
+        Cmd::Run { dir, paper, mathlib_index, lean_threads } => {
+            let out = prepare(&load_project(&dir)?, mathlib_index, lean_threads)?;
             let a = analyze(&AnalyzeArgs {
                 dir,
                 export: Some(out.project_export),

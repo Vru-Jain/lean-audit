@@ -76,9 +76,14 @@ fn run(mut c: Command, what: &str) -> Result<()> {
     Ok(())
 }
 
-fn lake(p: &ProjectInfo, args: &[&str]) -> Command {
+/// `lake <args>` in the project. `lean_threads` caps Lean's thread pool, and with it how many modules Lake
+/// compiles at once: each Lean process importing Mathlib needs several GB of memory.
+pub fn lake_command(p: &ProjectInfo, args: &[&str], lean_threads: Option<usize>) -> Command {
     let mut c = Command::new("lake");
     c.args(args).current_dir(&p.dir);
+    if let Some(n) = lean_threads {
+        c.env("LEAN_NUM_THREADS", n.to_string());
+    }
     c
 }
 
@@ -123,16 +128,16 @@ fn export_to(mut c: Command, dir: &Path, out: &Path) -> Result<()> {
     run(c, "lean4export")
 }
 
-pub fn prepare(p: &ProjectInfo, mathlib_index: bool) -> Result<PrepareOut> {
+pub fn prepare(p: &ProjectInfo, mathlib_index: bool, lean_threads: Option<usize>) -> Result<PrepareOut> {
     if Command::new("elan").arg("--version").output().is_err() {
         bail!("elan is not installed; install it from https://github.com/leanprover/elan (on Windows: winget install Lean.Elan), then rerun");
     }
     let mut res = Vec::new();
     let rev = mathlib_rev(p);
     if rev.is_some() {
-        timed("cache", &mut res, || run(lake(p, &["exe", "cache", "get"]), "lake exe cache get"))?;
+        timed("cache", &mut res, || run(lake_command(p, &["exe", "cache", "get"], None), "lake exe cache get"))?;
     }
-    timed("build", &mut res, || run(lake(p, &["build"]), "lake build"))?;
+    timed("build", &mut res, || run(lake_command(p, &["build"], lean_threads), "lake build"))?;
     let tool = timed("lean4export", &mut res, || build_lean4export(&p.toolchain))?;
 
     let mut names = p.roots.clone();
