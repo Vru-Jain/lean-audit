@@ -1,0 +1,17 @@
+1. Section A
+Lemma A.1 (base; lem_base). Every natural number equals itself.
+Proof. Trivial.
+Lemma A.2. The bound holds with constant 16.
+Proof. By Lemma A.1.
+Lemma A.3. Zero is neutral for addi-
+tion.
+Proof. By Lemma A.1.
+SLOP PAPER 2
+Proposition A.4. Under the standing hypothesis, zero is neutral.
+Proof. By Lemma A.3 and Lemma A.2.
+Theorem A.5 (main result; thm_main). The main result holds.
+Proof. By Lemma A.1, Lemma A.2 and Proposition A.4.
+Lemma A.6. A statement with no Lean counterpart.
+Proof. Omitted.
+Appendix Q. The Lean development
+Lemma Q.1. This must not be parsed.
