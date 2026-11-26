@@ -42,3 +42,13 @@ Top-level keys: `version`, `module`, `directImports`, `decls`, `references`.
 - Private names are mangled in both `decls` and `references`: `_private.Slop.0.Slop.privateHelper`, the same
   form as in the kernel export.
 - Auxiliary declarations (`Slop.matchy.match_1`, the native_decide axiom) are in the export but not in `.ilean`.
+
+## Paper text (vp-vnp `paper.pdf`, 70 pages)
+
+- pdf-extract 0.12.1 panics in adobe-cmap-parser 0.4.1 (`bad length of hexstring`): the paper's ToUnicode
+  CMaps use bfrange values longer than two bytes (surrogate pairs for math italic letters). 0.4.1 is the latest.
+- pdf_oxide 0.3.78 (`extract_text` per page, default features off): 70 pages in about 1 s; the statement parser
+  finds 69 numbered statements and 6 numbered displays before Appendix Q (pypdf with the same header rule: 72).
+  Some lines come out with words reordered, e.g. page 2 "type, such asThe full proofs ...".
+  pdf_oxide's `extract_text_lines` orders better but inserts spaces before punctuation, and only 11 headers match.
+- `--paper-text` takes a form-feed-separated text file for papers the built-in reader handles badly.
