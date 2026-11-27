@@ -150,3 +150,34 @@ fn binders_read_as_written() {
     assert_eq!(binder_line(&b("_hY", Use::Unused, Some("LE.le"))), "_hY : LE.le");
     assert_eq!(binder_line(&b("h", Use::Unused, Some("LT.lt"))), "h : LT.lt, unused");
 }
+
+fn slop_audit() -> lean_audit::model::Audit {
+    let dir = PathBuf::from("fixtures/slop");
+    analyze(&AnalyzeArgs {
+        dir: dir.clone(),
+        export: Some("tests/fixtures/slop/export.ndjson".into()),
+        paper_text: Some(dir.join("paper.txt")),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_display_without_lean_is_not_marked_high() {
+    let mut audit = slop_audit();
+    let mut d = audit.statements[0].clone();
+    (d.id, d.kind, d.number) = ("Display (A.9)".into(), "Display".into(), "A.9".into());
+    audit.statements.push(d);
+    let doc = Html::parse_document(&render(&audit));
+    let card = doc.select(&sel(r#"article[data-statement="Display (A.9)"]"#)).next().unwrap();
+    assert_eq!(card.select(&sel(".sev-High")).count(), 0);
+}
+
+#[test]
+fn a_route_root_without_a_statement_shows_its_name_once() {
+    let mut audit = slop_audit();
+    audit.alignment.retain(|r| !r.lean.contains(&"Slop.thm_main".to_string()));
+    let doc = Html::parse_document(&render(&audit));
+    let s = doc.select(&sel("#route summary")).next().unwrap();
+    assert_eq!(s.text().collect::<String>().matches("Slop.thm_main").count(), 1, "{}", s.html());
+}

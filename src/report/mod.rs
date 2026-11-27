@@ -402,6 +402,8 @@ impl<'a> View<'a> {
                     div.lean-col {
                         @match row {
                             Some(r) => { @for l in &r.lean { (self.lean_block(l)) } }
+                            // Most numbered displays are steps inside a proof; only statements lack a counterpart.
+                            None if s.kind == "Display" => p.none { "No Lean declaration of its own" },
                             None => p.none.sev-High { "No Lean counterpart" },
                         }
                         @if let Some(r) = row.filter(|r| !r.parts.is_empty()) {
@@ -502,11 +504,11 @@ impl<'a> View<'a> {
             li data-decl=(name) {
                 @if first && !kids.is_empty() {
                     details {
-                        summary { a href=(href) { (label) } " " span.where { (name) } @if nflags > 0 { " " span.count { (nflags) " flags" } } }
+                        summary { a href=(href) { (label) } @if label != name { " " span.where { (name) } } @if nflags > 0 { " " span.count { (nflags) " flags" } } }
                         ul { @for k in kids { (self.route_node(k, children_of, seen)) } }
                     }
                 } @else {
-                    a href=(href) { (label) } " " span.where { (name) }
+                    a href=(href) { (label) } @if label != name { " " span.where { (name) } }
                     @if nflags > 0 { " " span.count { (nflags) " flags" } }
                     @if !first && !kids.is_empty() { " " span.seen { "expanded above" } }
                 }
