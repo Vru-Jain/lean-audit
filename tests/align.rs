@@ -220,6 +220,7 @@ fn lean_flags_are_scoped_to_what_formalizes_the_paper() {
         f(FlagKind::StandingHypothesis, "P.helper"),
         f(FlagKind::StandingHypothesis, "P.thm"),
         f(FlagKind::StandingHypothesis, "Sol.main"),
+        f(FlagKind::StandingHypothesis, "P.step"),
         f(FlagKind::OffRoutePaper, "P.aux"),
         f(FlagKind::OffRoutePaper, "P.step"),
     ];

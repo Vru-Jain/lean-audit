@@ -293,9 +293,9 @@ pub fn align(statements: &[Statement], records: &[DeclRecord]) -> (Vec<AlignRow>
     (rows.into_values().collect(), flags)
 }
 
-/// Narrows Lean-side flags once statements are aligned. A standing hypothesis matters where a paper statement or
-/// a main theorem assumes it, not in the helper lemmas that pass it along; a Paper declaration off the main route
-/// that formalizes no statement or part is dead code.
+/// Narrows Lean-side flags once statements are aligned. A standing hypothesis matters where a statement's
+/// counterpart or a main theorem assumes it, not in the helper lemmas and proof steps that pass it along; a Paper
+/// declaration off the main route that formalizes no statement or part is dead code.
 pub fn scope_flags(flags: &mut Vec<Flag>, rows: &[AlignRow], roots: &[String]) {
     let mut stmt_of: HashMap<&str, &str> = HashMap::new();
     for r in rows {
@@ -304,10 +304,10 @@ pub fn scope_flags(flags: &mut Vec<Flag>, rows: &[AlignRow], roots: &[String]) {
         }
     }
     let formalizes = |f: &Flag| f.decl.as_deref().and_then(|d| stmt_of.get(d).copied());
+    // A step of a proof passing an assumption along is plumbing, like a helper lemma.
+    let counterpart = |f: &Flag| f.decl.as_ref().is_some_and(|d| rows.iter().any(|r| r.lean.contains(d)));
     flags.retain(|f| {
-        f.kind != FlagKind::StandingHypothesis
-            || formalizes(f).is_some()
-            || f.decl.as_ref().is_some_and(|d| roots.contains(d))
+        f.kind != FlagKind::StandingHypothesis || counterpart(f) || f.decl.as_ref().is_some_and(|d| roots.contains(d))
     });
     for f in flags.iter_mut() {
         match (f.kind, formalizes(f)) {
