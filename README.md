@@ -27,6 +27,41 @@ formalization (`anthropics/formal-math`, `vp-vnp/`).
 Whether a Lean statement says the same as the printed one. No program reads the paper's mathematics; the
 report puts the two side by side, with the mechanical warning signs attached, and the reader decides.
 
+Also outside its reach:
+
+- Exponents and indices in the paper's text come out flattened: `v^(H−32)` reads `𝑣𝐻−32`. Each statement
+  cites its page; compare formulas there.
+- Duplicates are found only when two theorem types are identical, universe names included; a restatement
+  with renamed universes or reordered arguments is missed.
+- Standing hypotheses are found only when the hypothesis is a proposition. A statement that takes a
+  structure of data and proofs as an argument (vp-vnp's `VLaws`) is not flagged.
+- Statements are matched to Lean through the paper's headers, docstring tags and the quotes in them. A
+  declaration with no tag is matched to no statement.
+
+## On vp-vnp
+
+Scored against Appendix Q of the paper, which lists the Lean counterpart of each numbered statement
+(Table 3), where the two differ, and how the proofs route:
+
+| | Result |
+|---|---|
+| Statement to Lean matches (Table 3) | 93% precise, 76% of pairs found |
+| Listed differences a check targets | 7 of 10 flagged |
+| Listed proof routes a check targets | 8 of 8 flagged |
+| Paper results off the main theorems' route | 4 of 4 |
+| Axioms beyond the standard three | none (as the appendix states) |
+| Flags | 0 Critical, 17 High, 292 Medium, 58 Low |
+
+The three it misses: a constant (14 against 16) that the paper states in Proposition E.10 while the Lean
+statements that differ formalize N.3 and N.4, which only refer to it; and the laws that Theorem H.2 and
+Proposition J.2 take as an argument, which are data, not a proposition. The other 37 listed differences are
+matters of formulation that only a reader can weigh: a more general or stronger Lean statement, a different
+encoding of a definition, a rounding or an index convention.
+
+On a 16 GB Windows laptop: building vp-vnp one module at a time took about six and a half hours; `prepare` on
+the built project 25 minutes (cache and build checks 17, export 7); the Mathlib index about a minute at 7.5 GB
+(six minutes from a cold disk); `analyze` 33 seconds at 0.9 GB.
+
 ## Install
 
 Rust 1.97 or later:
@@ -55,8 +90,9 @@ lean-audit report <project-dir>/.lake/lean-audit/audit.json -o report.html
 - `prepare` runs `lake exe cache get`, `lake build`, builds a `lean4export` matched to the project's
   toolchain, and exports the main theorems and every Paper-tagged declaration. The project needs a
   `lakefile.toml` and a Comparator `comparator.json`.
-- `--mathlib-index` also exports all of Mathlib once per Mathlib revision and keeps a hash of every
-  theorem's type, for duplicate detection.
+- `--mathlib-index` also hashes the type of every Mathlib theorem once per Mathlib revision, for duplicate
+  detection, with a small Lean program (`src/lean/TypeHash.lean`) built for the project's toolchain. It
+  needs about 8 GB of free memory for about a minute.
 - `--lean-threads 1` makes the build compile one module at a time. On a 16 GB Windows laptop a default
   build of a Mathlib-heavy project can fail with `failed to read file ... .olean`: each Lean process needs
   several GB of memory.

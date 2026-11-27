@@ -63,3 +63,26 @@ Top-level keys: `version`, `module`, `directImports`, `decls`, `references`.
   4.2 GB free with the desktop apps running; a Lean process compiling against `import Mathlib` needs about that
   much, so only one fits. A plain `lean` run of `import Mathlib` (no `-o`) succeeds alongside.
 - `prepare --lean-threads 1` reproduces the working setting; a larger pagefile would allow more.
+- Measured with `LEAN_NUM_THREADS=1 lake build`: 364 minutes, of which one module (`Nc.Grp.GroupThm`, 70 lines)
+  ended in `INTERNAL PANIC: out of memory` with 4.8 GB of commit free; rerunning the build finished it and its
+  10 dependents in 17 minutes. 323 of 324 `.lean` files build (`scripts/PrintAxioms` is in no library).
+
+## `prepare` and `analyze` on vp-vnp (16 GB Windows laptop)
+
+- `prepare` on the built project: cache check 413 s, build check 616 s, lean4export build 2 s, export 433 s
+  (626 MB of NDJSON), project index 52 s.
+- lean4export of all of Mathlib (`lean4export Mathlib`) ran out of memory after writing 2.9 GB: it keeps every
+  expression it has written in a table. `--mathlib-index` uses `src/lean/TypeHash.lean` instead: 337,557
+  theorem hashes in 62 s (6 minutes the first time, from a cold disk), peak 7.5 GB private memory, 3.2 GB
+  working set, with the system's free commit down to 0.25 GB. Its hashes equal the Rust index of the project
+  export on all 25,127 theorems the two share.
+- `analyze` with the paper, the Mathlib index and the answer key: 33 s, peak 924 MB.
+
+## Paper text, revisited
+
+- pdf_oxide's `extract_text` keeps content-stream order. On vp-vnp it put the second line of Proposition A.5
+  before its header, split "Definition" from "G.1 (law)." with a stray phrase between them, and inserted a
+  math letter into "Lemma F.2". Lines rebuilt from `extract_spans` positions (top to bottom, left to right,
+  scripts kept on their line by their vertical centre) read in order; all of Table 3's statements parse.
+- Exponents do not survive: pdf_oxide merges a raised `𝐻` into its base span (`𝑣𝐻`, full size) and gives the
+  minus of `−32` the baseline position, so `v^(H−32)` reads `𝑣𝐻−32`.
