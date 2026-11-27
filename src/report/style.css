@@ -131,6 +131,9 @@ pre {
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; vertical-align: top; padding: var(--s2) var(--s3) var(--s2) 0; border-bottom: 1px solid var(--hair); }
 th { font-size: var(--t-sm); color: var(--muted); font-weight: 400; }
+/* Lean names have no spaces; let them break where they must rather than widen the page. Code blocks scroll. */
+body { overflow-wrap: anywhere; }
+pre { overflow-wrap: normal; }
 .ax { margin-right: var(--s2); }
 
 /* Flags */
@@ -227,6 +230,7 @@ summary { cursor: pointer; color: var(--link); min-height: 44px; display: flex; 
 .binders .unused code { color: var(--med); font-weight: 600; }
 .doc { background: var(--code); border-radius: 4px; padding: var(--s2) var(--s4); margin: var(--s2) 0 0; max-width: 70ch; }
 .libs { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); list-style: none; margin: var(--s2) 0 0; padding: 0; }
+.parts ul { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); list-style: none; margin: 0; padding: 0; }
 .lib { font-family: var(--mono); font-size: var(--t-sm); }
 
 .uses { display: grid; grid-template-columns: auto 1fr; gap: var(--s1) var(--s3); margin: var(--s3) 0 0; font-size: var(--t-sm); }
