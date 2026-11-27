@@ -149,15 +149,23 @@ struct PanelData<'a> {
     library: BTreeMap<&'a str, LibDoc<'a>>,
 }
 
-fn binder_line(b: &crate::kernel::Binder) -> String {
-    let ty = b.type_head.as_deref().unwrap_or("?");
+/// A binder as its author wrote it: an instance argument nobody named reads `[Field]`, and a leading underscore,
+/// Lean's mark for "unused on purpose", gets no note.
+pub fn binder_line(b: &crate::kernel::Binder) -> String {
+    if b.name.contains("._hyg") {
+        return format!("[{}]", b.type_head.as_deref().unwrap_or("instance"));
+    }
     let note = match (b.used, b.is_prop) {
+        _ if b.name.starts_with('_') => "",
         (Use::Unused, Some(true)) => ", unused hypothesis",
         (Use::Unused, _) => ", unused",
         (Use::Unknown, _) => ", use not determined",
         _ => "",
     };
-    format!("{} : {ty}{note}", b.name)
+    match &b.type_head {
+        Some(ty) => format!("{} : {ty}{note}", b.name),
+        None => format!("{}{note}", b.name),
+    }
 }
 
 struct View<'a> {
@@ -349,7 +357,7 @@ impl<'a> View<'a> {
                 @if !d.binders.is_empty() {
                     ol.binders {
                         @for b in &d.binders {
-                            li.unused[b.used == Use::Unused] { code { (binder_line(b)) } }
+                            li.unused[b.unused_by_mistake()] { code { (binder_line(b)) } }
                         }
                     }
                 }

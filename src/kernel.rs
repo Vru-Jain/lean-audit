@@ -41,6 +41,14 @@ pub struct Binder {
     pub type_head: Option<String>,
 }
 
+impl Binder {
+    /// Unused, and the author meant it to be used: not an instance argument nobody named (hygienic name), not
+    /// marked unused on purpose with a leading underscore.
+    pub fn unused_by_mistake(&self) -> bool {
+        self.used == Use::Unused && !self.name.starts_with('_') && !self.name.contains("._hyg")
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KDecl {
     pub name: String,

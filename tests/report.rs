@@ -134,3 +134,19 @@ fn statement_parts_are_listed_under_its_declarations() {
     let links: Vec<String> = card.select(&sel("details.parts a.dname")).map(|a| a.text().collect()).collect();
     assert_eq!(links, ["Slop.lem_base"]);
 }
+
+#[test]
+fn binders_read_as_written() {
+    use lean_audit::kernel::{Binder, Use};
+    use lean_audit::report::binder_line;
+    let b = |name: &str, used, head: Option<&str>| Binder {
+        name: name.into(),
+        used,
+        is_prop: None,
+        type_head: head.map(String::from),
+    };
+    assert_eq!(binder_line(&b("inst._@.Paper.Fields.1._hygCtx._hyg.3", Use::Unused, Some("Field"))), "[Field]");
+    assert_eq!(binder_line(&b("F", Use::Used, None)), "F");
+    assert_eq!(binder_line(&b("_hY", Use::Unused, Some("LE.le"))), "_hY : LE.le");
+    assert_eq!(binder_line(&b("h", Use::Unused, Some("LT.lt"))), "h : LT.lt, unused");
+}

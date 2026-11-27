@@ -1,7 +1,7 @@
 //! Dependency graph over the kernel export, joined with the source records: reachability, axioms, trusted
 //! surface, the route between Paper-tagged theorems, and the Lean-side flags.
 
-use crate::kernel::{DeclKind, KDecl, Use};
+use crate::kernel::{DeclKind, KDecl};
 use crate::model::{DeclRecord, Flag, FlagKind, PaperTag, TagRole};
 use crate::project::ProjectInfo;
 use crate::source::{normalize_decl_name, project_imports, SrcDecl};
@@ -293,9 +293,7 @@ pub fn analyze_lean(
         let unused: Vec<&str> = kd
             .binders
             .iter()
-            .filter(|b| b.used == Use::Unused && b.is_prop != Some(false))
-            // Hygienic names are binders nobody wrote (instances); a leading underscore marks one as unused on purpose.
-            .filter(|b| !b.name.starts_with('_') && !b.name.contains("._hyg"))
+            .filter(|b| b.unused_by_mistake() && b.is_prop != Some(false))
             .map(|b| b.name.as_str())
             .collect();
         if !unused.is_empty() {
