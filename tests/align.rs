@@ -237,3 +237,22 @@ fn lean_flags_are_scoped_to_what_formalizes_the_paper() {
     );
     assert_eq!(flags[2].severity, FlagKind::DeadCode.severity());
 }
+
+#[test]
+fn a_restatement_of_the_aligned_statement_is_aligned_too() {
+    // The quote fits the introduction's printing best; the appendix restates it without the last sentence.
+    let st = paper(
+        "Theorem 1.1. Over every field the permanent needs circuits of exponential size. Here and throughout \
+         logarithms are binary.\n\
+         Theorem M.3. Over every field the permanent needs circuits of exponential size.\n",
+    );
+    let r = record(
+        "P.thm_allfields",
+        "**Paper: Theorem thm:allfields.** \"Over every field the permanent needs circuits of exponential size. \
+         Here and throughout logarithms are binary.\"",
+    );
+    let (rows, _) = align(&st, &[r]);
+    let ids: Vec<&str> = rows.iter().map(|r| r.statement.as_str()).collect();
+    assert_eq!(ids, ["Theorem 1.1", "Theorem M.3"]);
+    assert_eq!(rows[1].method, "restatement");
+}

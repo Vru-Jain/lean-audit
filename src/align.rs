@@ -79,6 +79,11 @@ fn pairs<'a>(w: &[&'a str]) -> Vec<(&'a str, &'a str)> {
     w.windows(2).map(|p| (p[0], p[1])).collect()
 }
 
+/// Two statement texts that share this much are one statement printed twice.
+fn restates(a: &str, b: &str) -> bool {
+    quote_score(a, b).max(quote_score(b, a)) >= RESTATEMENT
+}
+
 fn header_matches<'a>(lean_name: &str, records: &'a [DeclRecord]) -> Vec<&'a DeclRecord> {
     let suffix = format!(".{lean_name}");
     records.iter().filter(|r| r.src.name == lean_name || r.src.name.ends_with(&suffix)).collect()
@@ -165,12 +170,7 @@ pub fn align(statements: &[Statement], records: &[DeclRecord]) -> (Vec<AlignRow>
             match scored.first().copied() {
                 Some((best, top)) if best >= ALIGN_MIN => {
                     let tied: Vec<usize> = scored.iter().filter(|(s, _)| *s >= best - TIE).map(|(_, i)| *i).collect();
-                    let restated = |i: usize| {
-                        i == top
-                            || quote_score(&texts[i], &texts[top]).max(quote_score(&texts[top], &texts[i]))
-                                >= RESTATEMENT
-                    };
-                    if tied.iter().all(|&i| restated(i)) {
+                    if tied.iter().all(|&i| i == top || restates(&texts[i], &texts[top])) {
                         by_quote = tied;
                         best_quote = best;
                     } else {
@@ -214,11 +214,19 @@ pub fn align(statements: &[Statement], records: &[DeclRecord]) -> (Vec<AlignRow>
             continue;
         }
 
-        for &i in &chosen {
+        // The same statement printed again elsewhere (introduction and appendix) has the same formalization.
+        let restatements: Vec<usize> = of_kind
+            .iter()
+            .copied()
+            .filter(|i| !chosen.contains(i) && chosen.iter().any(|&c| restates(&texts[*i], &texts[c])))
+            .collect();
+        for &i in chosen.iter().chain(&restatements) {
             let (method, score) = if by_number == Some(i) {
                 ("tag-number", 1.0)
             } else if by_quote.contains(&i) {
                 ("docstring-quote", best_quote)
+            } else if restatements.contains(&i) {
+                ("restatement", if best_quote > 0.0 { best_quote } else { 1.0 })
             } else {
                 ("header", 1.0)
             };

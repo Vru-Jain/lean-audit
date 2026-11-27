@@ -97,7 +97,7 @@ pub struct AlignRow {
     pub statement: String,
     /// The declarations that formalize the statement.
     pub lean: Vec<String>,
-    /// "header", "tag-number" or "docstring-quote"
+    /// "header", "tag-number", "docstring-quote" or "restatement"
     pub method: String,
     pub score: f64,
     /// Declarations tagged as a part of the statement or of its proof.
