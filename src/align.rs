@@ -14,9 +14,14 @@ use std::hash::Hash;
 const ALIGN_MIN: f64 = 0.5;
 /// Statements within this of the best score tie with it.
 const TIE: f64 = 0.05;
-/// Tied statements whose texts share this much are one statement printed twice (an introduction restating an
-/// appendix theorem), and the group aligns to both.
-const RESTATEMENT: f64 = 0.8;
+/// Share of the shorter text's opening that must recur at the opening of the longer for two statements to be one
+/// statement printed twice (an introduction restating an appendix theorem). Restatements in vp-vnp score 1.0;
+/// different statements with formulaic wording ("In the flat case, ... every circuit ...") reach 0.88.
+const RESTATEMENT: f64 = 0.95;
+/// Words of the shorter text compared, and how far into the longer they may sit (an introduction may lead in with
+/// "Over every field k").
+const OPENING_WORDS: usize = 20;
+const LEAD_IN_WORDS: usize = 5;
 /// A declaration's own quote scoring below this against its group's statement is flagged as a misquote.
 const QUOTE_OK: f64 = 0.5;
 
@@ -68,20 +73,27 @@ fn share<T: Eq + Hash>(q: &[T], t: &[T]) -> f64 {
 /// How much of a normalized quote a normalized text contains: the share of its words averaged with the share of
 /// its word pairs, so that word order separates short quotes.
 fn quote_score(quote: &str, text: &str) -> f64 {
-    let (q, t) = (words(quote), words(text));
+    word_score(&words(quote), &words(text))
+}
+
+fn word_score(q: &[&str], t: &[&str]) -> f64 {
     if q.len() < 2 {
-        return share(&q, &t);
+        return share(q, t);
     }
-    (share(&q, &t) + share(&pairs(&q), &pairs(&t))) / 2.0
+    (share(q, t) + share(&pairs(q), &pairs(t))) / 2.0
 }
 
 fn pairs<'a>(w: &[&'a str]) -> Vec<(&'a str, &'a str)> {
     w.windows(2).map(|p| (p[0], p[1])).collect()
 }
 
-/// Two statement texts that share this much are one statement printed twice.
+/// One statement printed twice: the opening of the shorter text recurs at the opening of the longer, which may
+/// add commentary after it.
 fn restates(a: &str, b: &str) -> bool {
-    quote_score(a, b).max(quote_score(b, a)) >= RESTATEMENT
+    let (wa, wb) = (words(a), words(b));
+    let (s, l) = if wa.len() <= wb.len() { (wa, wb) } else { (wb, wa) };
+    let n = s.len().min(OPENING_WORDS);
+    n >= 5 && word_score(&s[..n], &l[..(n + LEAD_IN_WORDS).min(l.len())]) >= RESTATEMENT
 }
 
 fn header_matches<'a>(lean_name: &str, records: &'a [DeclRecord]) -> Vec<&'a DeclRecord> {

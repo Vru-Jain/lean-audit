@@ -256,3 +256,20 @@ fn a_restatement_of_the_aligned_statement_is_aligned_too() {
     assert_eq!(ids, ["Theorem 1.1", "Theorem M.3"]);
     assert_eq!(rows[1].method, "restatement");
 }
+
+#[test]
+fn statements_with_similar_wording_are_not_restatements() {
+    // As in vp-vnp's E.5 and E.10: the same opening and ending, different conditions in between.
+    let st = paper(
+        "Proposition E.5. In the flat case, for every k there is a bound such that beyond the bound every          circuit over the field for the polynomial has at least many gates.
+         Proposition E.10. In the flat case, for k and a large bound every circuit over the field for the          polynomial has at least many gates.
+",
+    );
+    let r = record(
+        "P.prop_flat_lower",
+        "**Paper: Proposition prop:flat-lower.** \"In the flat case, for every k there is a bound such that          beyond the bound every circuit over the field for the polynomial has at least many gates.\"",
+    );
+    let (rows, _) = align(&st, &[r]);
+    let ids: Vec<&str> = rows.iter().map(|r| r.statement.as_str()).collect();
+    assert_eq!(ids, ["Proposition E.5"]);
+}
