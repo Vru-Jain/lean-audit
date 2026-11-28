@@ -1,10 +1,12 @@
 //! Renders an audit as one self-contained HTML file: fonts, styles, script and data inlined. Every text node
 //! sits under an element whose `data-source` says where it came from: paper, Lean source, Lean docstring,
-//! Mathlib docstring, or computed by this tool. Visual direction: docs/notes/report-direction.md.
+//! Mathlib docstring, or computed by this tool. Visual direction: docs/notes/report-direction-v2.md.
 
 use crate::kernel::{DeclKind, Use};
 use crate::model::{Audit, DeclRecord, Flag, FlagKind, Severity, Statement};
 use maud::{html, Markup, PreEscaped, DOCTYPE};
+
+mod map;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -13,8 +15,10 @@ const JS: &str = include_str!("app.js");
 const MONO: &[u8] = include_bytes!("fonts/mono.woff2");
 const SERIF: &[u8] = include_bytes!("fonts/serif.woff2");
 const SERIF_ITALIC: &[u8] = include_bytes!("fonts/serif-italic.woff2");
-/// Flags shown per severity group before "Show more".
-const FIRST_FLAGS: usize = 10;
+/// Warnings shown per kind before "Show more".
+const FIRST_FLAGS: usize = 5;
+/// Main theorems printed in full at the top, so the guarantee steps stay near the first screen; the rest are listed.
+const MAIN_SHOWN: usize = 1;
 
 fn base64(bytes: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -76,20 +80,47 @@ pub fn flag_label(k: FlagKind) -> &'static str {
         ImplementedBy => "implemented_by",
         Extern => "extern",
         NoLeanCounterpart => "No Lean counterpart",
-        Misquote => "Misquoted paper",
-        TrustedDefOutsideStatement => "Statement uses a library definition",
+        Misquote => "Quote differs from the paper",
+        TrustedDefOutsideStatement => "Definition outside the statement file",
         UnmatchedLeanTag => "Paper tag matches nothing",
         HeaderNameMismatch => "Header names another theorem",
-        DeadCode => "Unused declaration",
-        OffRoutePaper => "Paper theorem off the main route",
+        DeadCode => "Unused code",
+        OffRoutePaper => "Not used by the main theorems",
         Duplicate => "Duplicate statement",
         UnusedHypothesis => "Unused hypothesis",
         RouteCitedUnused => "Cited, not used",
         RouteUsedUncited => "Used, not cited",
-        StandingHypothesis => "Standing hypothesis",
+        StandingHypothesis => "Extra assumption",
         UniverseRestricted => "Lowest universe only",
         ConstantMismatch => "Constants differ",
         LargeProof => "Very large proof",
+    }
+}
+
+/// One line on what a kind of warning means, for a reader who has not met it before.
+fn flag_meaning(k: FlagKind) -> &'static str {
+    use FlagKind::*;
+    match k {
+        NonStandardAxiom => "The proof relies on something Lean takes on trust; sorry and native_decide land here.",
+        OpaqueOnRoute => "A definition Lean cannot look inside sits on the way to the main theorem.",
+        ImplementedBy | Extern => "Code swapped for other code when run; the checked definition is not what runs.",
+        NoLeanCounterpart => "A numbered statement of the paper that no Lean declaration names or quotes.",
+        Misquote => "A docstring says it quotes the paper, but the words differ.",
+        TrustedDefOutsideStatement => "A definition the statement depends on lives outside the statement file.",
+        UnmatchedLeanTag => "A docstring tag names a statement the paper does not have.",
+        HeaderNameMismatch => "The paper names one Lean theorem for a statement; that theorem quotes another.",
+        DeadCode => "Code that nothing on the way to the main theorems uses.",
+        OffRoutePaper => "A result of the paper that is formalized but not used by the main theorems.",
+        Duplicate => "Two theorems with exactly the same statement.",
+        UnusedHypothesis => "An assumption the proof never uses; the theorem holds without it.",
+        RouteCitedUnused => "The printed proof cites a result that the Lean proof does not use.",
+        RouteUsedUncited => "The Lean proof uses a result that the printed proof does not cite.",
+        StandingHypothesis => {
+            "The Lean statement assumes something as a hypothesis; check that the paper assumes it too."
+        }
+        UniverseRestricted => "Stated only for types in the lowest universe, not for all types.",
+        ConstantMismatch => "A number in the paper's statement does not appear in the Lean statement.",
+        LargeProof => "A proof large enough to be hard to review by reading.",
     }
 }
 
@@ -100,6 +131,19 @@ fn sev_word(s: Severity) -> &'static str {
         Severity::Medium => "Medium",
         Severity::Low => "Low",
     }
+}
+
+/// `5387` to `5,387`.
+fn thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// `Lemma A.3` to `st-Lemma-A.3`.
@@ -144,6 +188,7 @@ struct LibDoc<'a> {
 
 #[derive(Serialize)]
 struct PanelData<'a> {
+    map: &'a map::MapData,
     decls: Vec<PanelDecl<'a>>,
     flags: Vec<PanelFlag<'a>>,
     library: BTreeMap<&'a str, LibDoc<'a>>,
@@ -221,13 +266,41 @@ impl<'a> View<'a> {
         html! { a.dname href=(format!("#decl/{name}")) data-decl=(name) { (name) } }
     }
 
-    fn verdict(&self) -> Markup {
+    /// The claim: the main theorems as Lean states them, then the four steps of what Lean guarantees.
+    fn claim(&self) -> Markup {
         let a = self.a;
-        let crit = a.flags.iter().filter(|f| f.severity == Severity::Critical).count();
-        let mut by_sev: BTreeMap<Severity, usize> = BTreeMap::new();
-        for f in &a.flags {
-            *by_sev.entry(f.severity).or_default() += 1;
+        let name = a.project.dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        html! {
+            section #claim data-source="computed" aria-labelledby="title" {
+                h1 #title { (name) ": what the Lean code claims" }
+                p.lede { "Lean has checked every proof; whether the statements say what is intended is for a person to check." }
+                @for r in a.project.roots.iter().take(MAIN_SHOWN) {
+                    @if let Some(d) = self.rec.get(r.as_str()) {
+                        div.main-thm {
+                            pre data-source="lean-source" { code { (d.src.signature) } }
+                            @if let Some(doc) = &d.src.docstring { p.doc data-source="lean-docstring" { (doc) } }
+                            @if let Some(def) = self.named_definition(d) {
+                                p.says { "where " (self.decl_link(&def.src.name)) " says" }
+                                pre data-source="lean-source" { code { (def.source.as_deref().unwrap_or(&def.src.signature)) } }
+                            }
+                        }
+                    }
+                }
+                @if a.project.roots.len() > MAIN_SHOWN {
+                    details.more-main {
+                        summary { (a.project.roots.len() - MAIN_SHOWN) " more main theorems" }
+                        ul { @for r in a.project.roots.iter().skip(MAIN_SHOWN) { li { (self.decl_link(r)) } } }
+                    }
+                }
+                (self.steps())
+            }
         }
+    }
+
+    /// What "verified" means here, as four linked steps with their real results.
+    fn steps(&self) -> Markup {
+        let a = self.a;
+        let checked = a.decls.iter().filter(|d| d.kind.is_some()).count();
         let nonstd: BTreeSet<&str> = a
             .axioms
             .values()
@@ -235,60 +308,107 @@ impl<'a> View<'a> {
             .map(String::as_str)
             .filter(|x| !a.project.permitted_axioms.iter().any(|p| p == x))
             .collect();
-        let lede = format!(
-            "{} {} ({} lines) to read by eye; {}.",
-            a.trusted_surface.len(),
-            if a.trusted_surface.len() == 1 { "declaration" } else { "declarations" },
-            a.trusted_lines,
-            match crit {
-                0 => "no critical flags".to_string(),
-                1 => "1 critical flag".to_string(),
-                n => format!("{n} critical flags"),
+        let defs = a.trusted_surface.len();
+        let numbered = a.statements.iter().filter(|s| s.kind != "Display").count();
+        let matched = a.statements.iter().filter(|s| s.kind != "Display" && self.aligned(&s.id)).count();
+        // Without a paper there is nothing to match; the last step points at the results instead.
+        let results: BTreeSet<&str> = a
+            .route_edges
+            .iter()
+            .flat_map(|(x, y)| [x.as_str(), y.as_str()])
+            .chain(a.project.roots.iter().map(String::as_str))
+            .collect();
+        let step4 = match a.paper {
+            None => ("#map", "none", "Its results, in order", format!("{} on the claim map", results.len())),
+            Some(_) if numbered > 0 && matched == numbered => {
+                ("#claims", "ok", "The claims match the paper", format!("All {numbered} statements matched"))
             }
-        );
-        let name = a.project.dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            Some(_) => (
+                "#claims",
+                "check",
+                "The claims match the paper",
+                format!("{matched} of {numbered} statements matched"),
+            ),
+        };
+        let steps = [
+            ("#map", "ok", "Lean checked every proof", format!("{} declarations", thousands(checked)), None),
+            (
+                "#axioms",
+                if nonstd.is_empty() { "ok" } else { "bad" },
+                "It uses only the standard axioms",
+                if nonstd.is_empty() {
+                    "Standard three only".to_string()
+                } else {
+                    format!("Also {}", nonstd.iter().copied().collect::<Vec<_>>().join(", "))
+                },
+                Some("An axiom is a statement Lean accepts without proof. propext, Classical.choice and Quot.sound are standard; sorry and native_decide add others."),
+            ),
+            (
+                "#definitions",
+                if defs == 0 { "ok" } else { "check" },
+                "These definitions fix what it means",
+                match defs {
+                    0 => "None to read".to_string(),
+                    n => format!("Read {n} ({} lines)", a.trusted_lines),
+                },
+                Some("Lean proves the theorem about these definitions. If one says something other than intended, so does the theorem."),
+            ),
+            (step4.0, step4.1, step4.2, step4.3, None),
+        ];
         html! {
-            section #verdict data-source="computed" aria-labelledby="title" {
-                h1 #title { (name) ": Lean audit" }
-                p.lede { (lede) }
-                dl.figures {
-                    div { dt { "Trusted surface" } dd { a href="#read-by-eye" { (a.trusted_surface.len()) (if a.trusted_surface.len() == 1 { " declaration, " } else { " declarations, " }) (a.trusted_lines) " lines" } } }
-                    div {
-                        dt { "Axioms" }
-                        dd { @if nonstd.is_empty() { "Standard three only" } @else { span.sev-Critical { (nonstd.len()) " non-standard" } } }
-                    }
-                    div {
-                        dt { "Flags" }
-                        dd.sevs { @for (s, n) in &by_sev { span class=(format!("sev-{}", sev_word(*s))) { (n) " " (sev_word(*s)) } " " } @if by_sev.is_empty() { "None" } }
-                    }
-                    div {
-                        dt { "Against the answer key" }
-                        dd {
-                            @match &a.bench {
-                                Some(b) => {
-                                    "alignment " (format!("{:.0}%", b.align_precision * 100.0)) " precise, " (format!("{:.0}%", b.align_recall * 100.0)) " recall; differences "
-                                    (b.differences_caught.0) "/" (b.differences_caught.1) "; routes " (b.routes_caught.0) "/" (b.routes_caught.1)
-                                    "; off-route " (b.off_route_found.0) "/" (b.off_route_found.1)
+            ol.steps aria-label="What Lean guarantees" {
+                @for (href, status, what, result, note) in steps {
+                    li data-status=(status) {
+                        a href=(href) {
+                            span.step-what {
+                                @match note {
+                                    Some(n) => span.term data-note=(n) { (what) },
+                                    None => (what),
                                 }
-                                None => "No answer key given.",
                             }
+                            strong.step-result { (result) }
                         }
                     }
                 }
-                section #read-by-eye aria-labelledby="rbe" {
-                    h2 #rbe { "Read by eye" }
-                    @for n in &a.trusted_surface {
-                        @if let Some(d) = self.rec.get(n.as_str()) {
-                            article class=(format!("src {}", kind_class(d.kind))) data-decl=(n) {
-                                h3 { (self.decl_link(n)) span.where { (self.place(d)) } }
-                                pre data-source="lean-source" { code { (d.source.as_deref().unwrap_or(&d.src.signature)) } }
-                            }
+            }
+        }
+    }
+
+    /// The project definition a theorem's statement consists of, as in `theorem main : MainTheorem.{u}`: there the
+    /// definition is the claim.
+    fn named_definition(&self, d: &DeclRecord) -> Option<&'a DeclRecord> {
+        let ty = d.src.signature.rsplit_once(" : ")?.1.trim();
+        let ty = ty.split(".{").next()?;
+        if ty.is_empty() || !ty.chars().all(|c| c.is_alphanumeric() || c == '.' || c == '_') {
+            return None;
+        }
+        let suffix = format!(".{ty}");
+        let name = self.a.trusted_surface.iter().find(|n| *n == ty || n.ends_with(&suffix))?;
+        self.rec.get(name.as_str()).copied()
+    }
+
+    fn aligned(&self, statement: &str) -> bool {
+        self.a.alignment.iter().any(|r| r.statement == statement && !r.lean.is_empty())
+    }
+
+    /// The definitions a person must read, and the axioms each main theorem rests on.
+    fn definitions(&self) -> Markup {
+        let a = self.a;
+        html! {
+            section #definitions data-source="computed" aria-labelledby="df" {
+                h2 #df { "Definitions to read" }
+                p.lede-sm { "The main theorems are only as right as these definitions. Lean cannot check that they mean what the paper means." }
+                @for n in &a.trusted_surface {
+                    @if let Some(d) = self.rec.get(n.as_str()) {
+                        article class=(format!("src {}", kind_class(d.kind))) data-decl=(n) {
+                            h3 { (self.decl_link(n)) span.where { (self.place(d)) } }
+                            pre data-source="lean-source" { code { (d.source.as_deref().unwrap_or(&d.src.signature)) } }
                         }
                     }
-                    @if a.trusted_surface.is_empty() { p.none { "None: the main theorems mention no project definitions." } }
                 }
+                @if a.trusted_surface.is_empty() { p.none { "None: the main theorems mention no project definitions." } }
                 section #axioms aria-labelledby="ax" {
-                    h2 #ax { "Axioms per main theorem" }
+                    h3 #ax { "Axioms per main theorem" }
                     table {
                         thead { tr { th scope="col" { "Theorem" } th scope="col" { "Axioms" } } }
                         tbody {
@@ -310,22 +430,51 @@ impl<'a> View<'a> {
         }
     }
 
+    fn map_section(&self, m: &map::ClaimMap) -> Markup {
+        html! {
+            section #map data-source="computed" aria-labelledby="mp" {
+                h2 #mp { span.term tabindex="0" data-note="Each claim sits in a column by how far below the main theorems it is. Hover or focus one to draw what it uses." { "Claim map" } }
+                p.legend {
+                    span.key data-status="ok" { "clean" } " "
+                    span.key data-status="check" { "check" } " "
+                    span.key data-status="bad" { "serious" } " "
+                    span.key data-status="absent" { "no Lean" } " "
+                    span.where { "Rounded: theorem. Square: definition." }
+                }
+                (map::render(m))
+            }
+        }
+    }
+
     fn flags(&self) -> Markup {
-        let mut groups: BTreeMap<Severity, Vec<&Flag>> = BTreeMap::new();
-        for f in &self.a.flags {
-            groups.entry(f.severity).or_default().push(f);
+        let a = self.a;
+        let mut by_sev: BTreeMap<Severity, usize> = BTreeMap::new();
+        let mut by_kind: BTreeMap<(Severity, FlagKind), Vec<&Flag>> = BTreeMap::new();
+        for f in &a.flags {
+            *by_sev.entry(f.severity).or_default() += 1;
+            by_kind.entry((f.severity, f.kind)).or_default().push(f);
         }
         html! {
             section #flags data-source="computed" aria-labelledby="fl" {
-                h2 #fl { "Flags" }
-                @if groups.is_empty() { p.none { "None." } }
-                @for (sev, fs) in &groups {
-                    section.sev-group data-sev=(sev_word(*sev)) {
-                        h3 class=(format!("sev-{}", sev_word(*sev))) { (sev_word(*sev)) " " span.count { (fs.len()) } }
+                h2 #fl { "Things to check" }
+                @if a.flags.is_empty() { p.none { "None." } }
+                @else {
+                    p.lede-sm { "Warnings from the checks, most serious first." }
+                    div.sevbar role="group" aria-label="Show only one severity" {
+                        @for (s, n) in &by_sev {
+                            button type="button" data-filter=(sev_word(*s)) aria-pressed="false" style=(format!("flex-grow:{n}")) {
+                                span class=(format!("sev-{}", sev_word(*s))) { (n) " " (sev_word(*s)) }
+                            }
+                        }
+                    }
+                }
+                @for ((sev, kind), fs) in &by_kind {
+                    section.kind-group data-sev=(sev_word(*sev)) {
+                        h3 { span class=(format!("sev-{}", sev_word(*sev))) { (flag_label(*kind)) } " " span.count { (fs.len()) } }
+                        p.what { (flag_meaning(*kind)) }
                         ol.flag-list {
                             @for (i, f) in fs.iter().enumerate() {
                                 li.flag.more[i >= FIRST_FLAGS] data-severity=(sev_word(f.severity)) {
-                                    span.fkind { (flag_label(f.kind)) }
                                     span.ftarget {
                                         @let target = f.statement.as_deref().or(f.decl.as_deref()).unwrap_or("project");
                                         @match self.flag_href(f) { Some(h) => a href=(h) data-decl=[f.decl.as_deref()] { (target) }, None => (target) }
@@ -385,55 +534,86 @@ impl<'a> View<'a> {
                     .collect()
             })
             .unwrap_or_default();
-        let flags = self.flags_by_stmt.get(s.id.as_str());
-        html! {
-            article class=(format!("st {}", if row.is_some() { kind_class(first_kind) } else { "k-none" })) id=(card_id(&s.id)) data-statement=(s.id) {
-                header {
-                    h4 { (s.id) @if let Some(t) = &s.title { " " span.title { (t) } } }
-                    span.where { "p. " (s.page) }
+        let flags: Vec<&Flag> = self
+            .flags_by_stmt
+            .get(s.id.as_str())
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|f| f.kind != FlagKind::NoLeanCounterpart)
+            .collect();
+        let class = format!("st {}", if row.is_some() { kind_class(first_kind) } else { "k-none" });
+        let absent = row.is_none() && s.kind != "Display";
+        let head = html! {
+            h4 { (s.id) @if let Some(t) = &s.title { " " span.title { (t) } } }
+            span.where { "p. " (s.page) }
+        };
+        let body = html! {
+            div.cols {
+                div.paper-col {
+                    blockquote data-source="paper" { (s.text) }
+                    @if !s.proof.is_empty() {
+                        details { summary { "Printed proof" } p data-source="paper" { (s.proof) } }
+                    }
                 }
-                div.cols {
-                    div.paper-col {
-                        blockquote data-source="paper" { (s.text) }
-                        @if !s.proof.is_empty() {
-                            details { summary { "Printed proof" } p data-source="paper" { (s.proof) } }
+                div.lean-col {
+                    @match row {
+                        Some(r) => { @for l in &r.lean { (self.lean_block(l)) } }
+                        // Most numbered displays are steps inside a proof; only statements lack a counterpart.
+                        None if s.kind == "Display" => p.none { "No Lean declaration of its own" },
+                        None => p.none.sev-High { "No Lean counterpart" },
+                    }
+                    @if let Some(r) = row.filter(|r| !r.parts.is_empty()) {
+                        details.parts {
+                            summary { "Parts and proof steps (" (r.parts.len()) ")" }
+                            ul { @for p in &r.parts { li { (self.decl_link(p)) } } }
                         }
                     }
-                    div.lean-col {
-                        @match row {
-                            Some(r) => { @for l in &r.lean { (self.lean_block(l)) } }
-                            // Most numbered displays are steps inside a proof; only statements lack a counterpart.
-                            None if s.kind == "Display" => p.none { "No Lean declaration of its own" },
-                            None => p.none.sev-High { "No Lean counterpart" },
+                    @if row.is_some() && (!s.cites.is_empty() || !lean_uses.is_empty()) {
+                        dl.uses {
+                            dt { "Printed proof cites" }
+                            dd { @for c in &s.cites { span.miss[!lean_uses.contains(c.as_str())] { (c) } " " } @if s.cites.is_empty() { "nothing" } }
+                            dt { "Lean proof uses" }
+                            dd { @for u in &lean_uses { span.miss[!s.cites.iter().any(|c| c == u)] { (u) } " " } @if lean_uses.is_empty() { "no other numbered statement" } }
                         }
-                        @if let Some(r) = row.filter(|r| !r.parts.is_empty()) {
-                            details.parts {
-                                summary { "Parts and proof steps (" (r.parts.len()) ")" }
-                                ul { @for p in &r.parts { li { (self.decl_link(p)) } } }
-                            }
+                    }
+                }
+            }
+            @if !flags.is_empty() {
+                ul.marks aria-label="Differences found" {
+                    @for f in &flags {
+                        li data-severity=(sev_word(f.severity)) {
+                            span class=(format!("mark-label sev-{}", sev_word(f.severity))) { (flag_label(f.kind)) }
+                            " " span.mark-detail { (f.detail) }
                         }
-                        @if row.is_some() && (!s.cites.is_empty() || !lean_uses.is_empty()) {
-                            dl.uses {
-                                dt { "Printed proof cites" }
-                                dd { @for c in &s.cites { span.miss[!lean_uses.contains(c.as_str())] { (c) } " " } @if s.cites.is_empty() { "nothing" } }
-                                dt { "Lean proof uses" }
-                                dd { @for u in &lean_uses { span.miss[!s.cites.iter().any(|c| c == u)] { (u) } " " } @if lean_uses.is_empty() { "no other numbered statement" } }
-                            }
-                        }
-                        @if let Some(fs) = flags {
-                            ul.chips {
-                                @for f in fs.iter().filter(|f| f.kind != FlagKind::NoLeanCounterpart) {
-                                    li data-severity=(sev_word(f.severity)) class=(format!("sev-{}", sev_word(f.severity))) title=(f.detail) { (flag_label(f.kind)) }
-                                }
+                    }
+                }
+            }
+        };
+        html! {
+            @if flags.is_empty() && !absent {
+                details class=(class) id=(card_id(&s.id)) data-statement=(s.id) {
+                    summary.st-head {
+                        (head)
+                        span.clean {
+                            @match row.and_then(|r| r.lean.first()) {
+                                Some(l) => { "matched to " code { (l) } "; no differences found" }
+                                None => "no Lean declaration of its own",
                             }
                         }
                     }
+                    div.st-body { (body) }
+                }
+            } @else {
+                article class=(class) id=(card_id(&s.id)) data-statement=(s.id) {
+                    header.st-head { (head) }
+                    (body)
                 }
             }
         }
     }
 
-    fn paper_map(&self) -> Markup {
+    fn claims(&self) -> Markup {
         let mut sections: Vec<(String, Vec<&Statement>)> = Vec::new();
         for s in &self.a.statements {
             let sec = section_of(s);
@@ -443,13 +623,16 @@ impl<'a> View<'a> {
             }
         }
         html! {
-            section #paper-map data-source="computed" aria-labelledby="pm" {
-                h2 #pm { "Paper map" }
-                @if self.a.paper.is_none() { p.none { "No paper was given; this audit covers the Lean side only." } }
+            section #claims data-source="computed" aria-labelledby="cl" {
+                h2 #cl { "Claims" }
+                @if self.a.paper.is_none() { p.none { "No paper was given; this audit covers the Lean side only. The claim map shows the documented theorems." } }
                 @else if sections.is_empty() { p.none { "No numbered statements were found in the paper." } }
+                @else { p.lede-sm { "The paper's text beside its Lean counterpart, with every difference the checks found." } }
                 div.map {
-                    nav.rail aria-label="Paper sections" {
-                        ol { @for (k, _) in &sections { li { a href=(format!("#sec-{k}")) { (k) } } } }
+                    @if !sections.is_empty() {
+                        nav.rail aria-label="Paper sections" {
+                            ol { @for (k, _) in &sections { li { a href=(format!("#sec-{k}")) { (k) } } } }
+                        }
                     }
                     div.cards {
                         @for (k, sts) in &sections {
@@ -464,82 +647,10 @@ impl<'a> View<'a> {
         }
     }
 
-    /// The first Paper-tagged declarations a root reaches, through untagged ones.
-    fn tagged_frontier(&self, root: &str) -> Vec<&'a str> {
-        let tagged = |n: &str| self.rec.get(n).is_some_and(|d| d.paper_tag.is_some() || self.stmt_of.contains_key(n));
-        let mut out = Vec::new();
-        let mut seen = BTreeSet::new();
-        let mut stack: Vec<&str> =
-            self.rec.get(root).map(|d| d.uses.iter().map(String::as_str).collect()).unwrap_or_default();
-        while let Some(n) = stack.pop() {
-            if !seen.insert(n) {
-                continue;
-            }
-            if let Some(d) = self.rec.get(n) {
-                if tagged(n) {
-                    out.push(d.src.name.as_str());
-                } else {
-                    stack.extend(d.uses.iter().map(String::as_str));
-                }
-            }
-        }
-        out.sort();
-        out
-    }
-
-    fn route_node(
-        &self,
-        name: &'a str,
-        children_of: &HashMap<&'a str, Vec<&'a str>>,
-        seen: &mut BTreeSet<&'a str>,
-    ) -> Markup {
-        let label = self.stmt_of.get(name).map(|s| s.to_string()).unwrap_or_else(|| name.to_string());
-        let href = match self.stmt_of.get(name) {
-            Some(s) => format!("#{}", card_id(s)),
-            None => format!("#decl/{name}"),
-        };
-        let nflags = self.flags_by_decl.get(name).map_or(0, Vec::len);
-        let kids = children_of.get(name).cloned().unwrap_or_default();
-        let first = seen.insert(name);
-        html! {
-            li data-decl=(name) {
-                @if first && !kids.is_empty() {
-                    details {
-                        summary { a href=(href) { (label) } @if label != name { " " span.where { (name) } } @if nflags > 0 { " " span.count { (nflags) " flags" } } }
-                        ul { @for k in kids { (self.route_node(k, children_of, seen)) } }
-                    }
-                } @else {
-                    a href=(href) { (label) } @if label != name { " " span.where { (name) } }
-                    @if nflags > 0 { " " span.count { (nflags) " flags" } }
-                    @if !first && !kids.is_empty() { " " span.seen { "expanded above" } }
-                }
-            }
-        }
-    }
-
-    fn route(&self) -> Markup {
-        let mut children_of: HashMap<&str, Vec<&str>> = HashMap::new();
-        for (x, y) in &self.a.route_edges {
-            children_of.entry(x.as_str()).or_default().push(y.as_str());
-        }
-        let roots: Vec<&str> = self.a.project.roots.iter().map(String::as_str).collect();
-        for r in &roots {
-            if !children_of.contains_key(r) {
-                children_of.insert(r, self.tagged_frontier(r));
-            }
-        }
-        let mut seen = BTreeSet::new();
-        html! {
-            section #route data-source="computed" aria-labelledby="rt" {
-                h2 #rt { "Route from the main theorems" }
-                ul.route { @for r in &roots { (self.route_node(r, &children_of, &mut seen)) } }
-            }
-        }
-    }
-
-    fn data_json(&self) -> String {
+    fn data_json(&self, map: &'a map::MapData) -> String {
         let a = self.a;
         let data = PanelData {
+            map,
             decls: a
                 .decls
                 .iter()
@@ -583,6 +694,7 @@ impl<'a> View<'a> {
 
 pub fn render(audit: &Audit) -> String {
     let v = View::new(audit);
+    let m = v.claim_map();
     let name = audit.project.dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let page = html! {
         (DOCTYPE)
@@ -591,23 +703,35 @@ pub fn render(audit: &Audit) -> String {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 meta name="generator" content="lean-audit";
-                title { (name) ": Lean audit" }
+                title { (name) ": what the Lean code claims" }
                 style { (PreEscaped(font_faces())) (PreEscaped(CSS)) }
             }
             body {
-                a.skip href="#flags" data-source="computed" { "Skip to flags" }
+                a.skip href="#flags" data-source="computed" { "Skip to things to check" }
+                nav.toc data-source="computed" aria-label="Report sections" {
+                    ol {
+                        li { a href="#claim" { "The claim" } }
+                        li { a href="#definitions" { "Definitions" } }
+                        li { a href="#map" { "Claim map" } }
+                        li { a href="#claims" { "Claims" } }
+                        li { a href="#flags" { "Things to check" } }
+                    }
+                    div.progress aria-hidden="true" {}
+                }
                 main {
-                    (v.verdict())
+                    (v.claim())
+                    (v.definitions())
+                    (v.map_section(&m))
+                    (v.claims())
                     (v.flags())
-                    (v.paper_map())
-                    (v.route())
                 }
                 aside #decl data-source="computed" hidden aria-label="Declaration" tabindex="-1" {
                     button.close type="button" { "Close" }
                     div.panel-body {}
                 }
                 div #tip role="tooltip" data-source="mathlib-docstring" hidden {}
-                script #data type="application/json" { (PreEscaped(v.data_json())) }
+                div #note role="tooltip" data-source="computed" hidden {}
+                script #data type="application/json" { (PreEscaped(v.data_json(&m.data))) }
                 script { (PreEscaped(JS)) }
             }
         }

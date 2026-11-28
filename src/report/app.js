@@ -77,10 +77,10 @@
   window.addEventListener("hashchange", sync);
   sync();
 
-  // Flag groups: the first ten show, the rest on request.
+  // Warning groups: the first five show, the rest on request.
   for (const b of document.querySelectorAll(".more-btn")) {
     b.addEventListener("click", () => {
-      const open = b.closest(".sev-group").toggleAttribute("data-open");
+      const open = b.closest(".kind-group").toggleAttribute("data-open");
       b.setAttribute("aria-expanded", String(open));
       b.textContent = open ? "Show fewer" : b.dataset.label;
     });
@@ -102,26 +102,110 @@
     for (const s of document.querySelectorAll(".sec")) io.observe(s);
   }
 
-  // Mathlib docstrings on hover or focus of a library name.
-  const tip = document.getElementById("tip");
-  const showTip = (a) => {
-    const lib = data.library[a.dataset.lib];
-    if (!lib || !lib.docstring) return;
-    tip.replaceChildren(el("strong", {}, a.dataset.lib), el("br"), lib.docstring, el("br"), el("span", { class: "where" }, lib.module));
-    tip.hidden = false;
-    const r = a.getBoundingClientRect();
-    tip.style.left = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + "px";
-    tip.style.top = (r.bottom + 6 + tip.offsetHeight > innerHeight ? r.top - tip.offsetHeight - 6 : r.bottom + 6) + "px";
+  // Popups beside their trigger: Mathlib docstrings on library names, notes on terms. The first one eases in;
+  // while one is open, the next appears at once.
+  const place = (box, anchor) => {
+    const r = anchor.getBoundingClientRect();
+    const below = r.bottom + 6 + box.offsetHeight <= innerHeight;
+    box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
+    box.style.top = (below ? r.bottom + 6 : r.top - box.offsetHeight - 6) + "px";
+    box.style.setProperty("--origin", below ? "top left" : "bottom left");
   };
-  const libAt = (t) => t instanceof Element && t.closest("a.lib");
-  document.addEventListener("pointerover", (e) => {
-    const a = libAt(e.target);
-    if (a) showTip(a);
-    else tip.hidden = true;
+  const tip = document.getElementById("tip");
+  const note = document.getElementById("note");
+  let lastShown = 0;
+  const show = (box, anchor, ...content) => {
+    const instant = performance.now() - lastShown < 300;
+    for (const b of [tip, note]) if (b !== box) b.hidden = true;
+    box.classList.toggle("instant", instant || !box.hidden);
+    box.replaceChildren(...content);
+    box.hidden = false;
+    place(box, anchor);
+    lastShown = performance.now();
+  };
+  const hide = () => {
+    if (!tip.hidden || !note.hidden) lastShown = performance.now();
+    tip.hidden = true;
+    note.hidden = true;
+  };
+  const popupFor = (t) => {
+    if (!(t instanceof Element)) return null;
+    const lib = t.closest("a.lib");
+    if (lib) {
+      const d = data.library[lib.dataset.lib];
+      return d && d.docstring
+        ? [tip, lib, el("strong", {}, lib.dataset.lib), el("br"), d.docstring, el("br"), el("span", { class: "where" }, d.module)]
+        : null;
+    }
+    // A term, or a link that holds one (the guarantee steps).
+    const term = t.closest(".term") || t.closest("a")?.querySelector(".term");
+    return term ? [note, term, term.dataset.note] : null;
+  };
+  const onPoint = (e) => {
+    const p = popupFor(e.target);
+    if (p) show(...p);
+    else hide();
+  };
+  document.addEventListener("pointerover", onPoint);
+  document.addEventListener("focusin", onPoint);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hide();
   });
-  document.addEventListener("focusin", (e) => {
-    const a = libAt(e.target);
-    if (a) showTip(a);
-    else tip.hidden = true;
-  });
+
+  // Claim map: hovering or focusing a claim draws the claims it uses and dims the rest.
+  const svg = document.querySelector(".claimmap");
+  if (svg) {
+    const edges = svg.querySelector(".edges");
+    const NS = "http://www.w3.org/2000/svg";
+    const W = 152, H = 30;
+    const clear = () => {
+      edges.replaceChildren();
+      svg.classList.remove("is-focus");
+      for (const n of svg.querySelectorAll(".on")) n.classList.remove("on");
+    };
+    const focus = (node) => {
+      clear();
+      const key = node.dataset.node;
+      const uses = data.map.uses[key] || [];
+      const [x, y] = data.map.pos[key];
+      svg.classList.add("is-focus");
+      node.classList.add("on");
+      for (const u of uses) {
+        const target = svg.querySelector(`a.node[data-node="${CSS.escape(u)}"]`);
+        const to = data.map.pos[u];
+        if (!target || !to) continue;
+        target.classList.add("on");
+        const [x0, y0, x1, y1] = [x + W, y + H / 2, to[0], to[1] + H / 2];
+        const p = document.createElementNS(NS, "path");
+        p.setAttribute("d", `M${x0},${y0} C${x0 + 24},${y0} ${x1 - 24},${y1} ${x1},${y1}`);
+        edges.append(p);
+        const len = p.getTotalLength();
+        p.style.strokeDasharray = len;
+        p.style.strokeDashoffset = len;
+        requestAnimationFrame(() => (p.style.strokeDashoffset = "0"));
+      }
+    };
+    svg.addEventListener("pointerover", (e) => {
+      const n = e.target instanceof Element && e.target.closest("a.node");
+      if (n) focus(n);
+    });
+    svg.addEventListener("pointerleave", clear);
+    svg.addEventListener("focusin", (e) => {
+      const n = e.target instanceof Element && e.target.closest("a.node");
+      if (n) focus(n);
+    });
+    svg.addEventListener("focusout", clear);
+  }
+
+  // Severity bar: pressing a severity shows only its warnings; pressing it again shows all.
+  const flagsView = document.getElementById("flags");
+  for (const b of document.querySelectorAll(".sevbar button")) {
+    b.addEventListener("click", () => {
+      const on = b.getAttribute("aria-pressed") !== "true";
+      for (const o of document.querySelectorAll(".sevbar button")) o.setAttribute("aria-pressed", "false");
+      b.setAttribute("aria-pressed", String(on));
+      if (on) flagsView.dataset.filter = b.dataset.filter;
+      else delete flagsView.dataset.filter;
+    });
+  }
 })();

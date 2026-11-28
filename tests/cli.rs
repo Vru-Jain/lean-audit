@@ -57,7 +57,7 @@ fn report_renders_an_audit_file() {
         .unwrap();
     assert!(st.success());
     let html = std::fs::read_to_string(&out).unwrap();
-    assert!(html.starts_with("<!DOCTYPE html>") && html.contains("slop: Lean audit"));
+    assert!(html.starts_with("<!DOCTYPE html>") && html.contains("slop: what the Lean code claims"));
     std::fs::remove_file(out).ok();
 }
 

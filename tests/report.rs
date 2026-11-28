@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 const SOURCES: [&str; 5] = ["paper", "lean-source", "lean-docstring", "mathlib-docstring", "computed"];
-const VIEWS: [&str; 5] = ["verdict", "flags", "paper-map", "route", "decl"];
+const VIEWS: [&str; 6] = ["claim", "definitions", "map", "claims", "flags", "decl"];
 
 fn html() -> &'static str {
     static H: OnceLock<String> = OnceLock::new();
@@ -108,7 +108,7 @@ fn critical_flags_come_first() {
 #[test]
 fn unaligned_statements_say_so() {
     let doc = Html::parse_document(html());
-    let card = doc.select(&sel("#paper-map [data-statement=\"Lemma A.3\"]")).next().expect("A.3 card");
+    let card = doc.select(&sel("#claims [data-statement=\"Lemma A.3\"]")).next().expect("A.3 card");
     assert!(card.text().collect::<String>().contains("No Lean counterpart"));
 }
 
@@ -169,17 +169,17 @@ fn a_display_without_lean_is_not_marked_high() {
     (d.id, d.kind, d.number) = ("Display (A.9)".into(), "Display".into(), "A.9".into());
     audit.statements.push(d);
     let doc = Html::parse_document(&render(&audit));
-    let card = doc.select(&sel(r#"article[data-statement="Display (A.9)"]"#)).next().unwrap();
+    let card = doc.select(&sel(r#"[data-statement="Display (A.9)"]"#)).next().unwrap();
     assert_eq!(card.select(&sel(".sev-High")).count(), 0);
 }
 
 #[test]
-fn a_route_root_without_a_statement_shows_its_name_once() {
+fn a_main_theorem_without_a_statement_is_named_once_on_the_map() {
     let mut audit = slop_audit();
     audit.alignment.retain(|r| !r.lean.contains(&"Slop.thm_main".to_string()));
     let doc = Html::parse_document(&render(&audit));
-    let s = doc.select(&sel("#route summary")).next().unwrap();
-    assert_eq!(s.text().collect::<String>().matches("Slop.thm_main").count(), 1, "{}", s.html());
+    let n = doc.select(&sel(r#"#map [data-node="Slop.thm_main"]"#)).next().expect("main theorem node");
+    assert_eq!(n.text().collect::<String>().matches("thm_main").count(), 1, "{}", n.html());
 }
 
 mod common;
@@ -193,7 +193,89 @@ fn without_a_paper_the_report_says_so() {
     })
     .unwrap();
     let doc = Html::parse_document(&render(&audit));
-    let map: String = doc.select(&sel("#paper-map")).next().unwrap().text().collect();
-    assert!(map.contains("No paper was given"), "{map}");
-    assert_eq!(doc.select(&sel("#paper-map article.st")).count(), 0);
+    let claims: String = doc.select(&sel("#claims")).next().unwrap().text().collect();
+    assert!(claims.contains("No paper was given"), "{claims}");
+    assert_eq!(doc.select(&sel("#claims article.st")).count(), 0);
+    // The map still shows how the main theorems are proved, through the documented theorems.
+    let nodes: Vec<&str> = doc.select(&sel("#map [data-node]")).filter_map(|e| e.value().attr("data-node")).collect();
+    assert!(nodes.contains(&"Plain.main") && nodes.contains(&"Plain.double_le"), "{nodes:?}");
+    // Step four points at the map instead of a paper.
+    let step4 = doc.select(&sel("#claim ol.steps > li")).nth(3).unwrap();
+    assert_eq!(step4.select(&sel("a")).next().unwrap().value().attr("href"), Some("#map"));
+    assert!(step4.text().collect::<String>().contains("on the claim map"), "{}", step4.html());
+}
+
+#[test]
+fn four_guarantee_steps_with_their_results() {
+    let doc = Html::parse_document(html());
+    let steps: Vec<ElementRef> = doc.select(&sel("#claim ol.steps > li")).collect();
+    assert_eq!(steps.len(), 4);
+    // The slop fixture uses sorry, native_decide and an axiom of its own.
+    assert_eq!(steps[0].value().attr("data-status"), Some("ok"));
+    assert_eq!(steps[1].value().attr("data-status"), Some("bad"));
+    assert!(steps[1].text().collect::<String>().contains("sorryAx"));
+    assert_eq!(steps[2].value().attr("data-status"), Some("check"));
+    let hrefs: Vec<&str> = doc.select(&sel("#claim ol.steps a")).filter_map(|a| a.value().attr("href")).collect();
+    assert_eq!(hrefs, ["#map", "#axioms", "#definitions", "#claims"]);
+}
+
+#[test]
+fn the_main_theorem_is_stated_first() {
+    let doc = Html::parse_document(html());
+    let claim = doc.select(&sel("#claim")).next().unwrap();
+    assert!(source_of_in(claim, "theorem thm_main") == "lean-source");
+}
+
+fn source_of_in(root: ElementRef, needle: &str) -> String {
+    text_sources(root).into_iter().find(|(t, _)| t.contains(needle)).and_then(|(_, s)| s).unwrap()
+}
+
+#[test]
+fn the_claim_map_places_every_formalized_statement() {
+    let doc = Html::parse_document(html());
+    let nodes: Vec<&str> = doc.select(&sel("#map [data-node]")).filter_map(|e| e.value().attr("data-node")).collect();
+    for s in ["Lemma A.1", "Lemma A.2", "Proposition A.4", "Theorem A.5"] {
+        assert!(nodes.contains(&s), "{s} not on the map: {nodes:?}");
+    }
+    let absent: String = doc.select(&sel("#map .absent")).flat_map(|e| e.text()).collect();
+    assert!(absent.contains("Lemma A.3") && absent.contains("Lemma A.6"), "{absent}");
+    let status = |id: &str| {
+        doc.select(&sel(&format!(r#"#map [data-node="{id}"]"#))).next().unwrap().value().attr("data-status").unwrap()
+    };
+    assert_eq!(status("Lemma A.2"), "check", "its constant differs from the paper");
+}
+
+#[test]
+fn things_to_check_are_grouped_by_kind_with_what_each_means() {
+    let doc = Html::parse_document(html());
+    let groups: Vec<ElementRef> = doc.select(&sel("#flags .kind-group")).collect();
+    assert!(groups.len() >= 5);
+    for g in &groups {
+        assert!(g.select(&sel("p.what")).next().is_some(), "{}", g.html());
+    }
+    let bar: Vec<&str> =
+        doc.select(&sel("#flags .sevbar [data-filter]")).filter_map(|e| e.value().attr("data-filter")).collect();
+    assert_eq!(bar, ["Critical", "High", "Medium", "Low"]);
+}
+
+#[test]
+fn clean_claims_collapse_to_one_line() {
+    let doc = Html::parse_document(html());
+    let clean = doc.select(&sel(r#"#claims [data-statement="Theorem A.5"]"#)).next().unwrap();
+    assert_eq!(clean.value().name(), "details", "a claim with no warnings starts closed");
+    assert!(clean.value().attr("open").is_none());
+    let flagged = doc.select(&sel(r#"#claims [data-statement="Lemma A.2"]"#)).next().unwrap();
+    assert_eq!(flagged.value().name(), "article");
+}
+
+#[test]
+fn a_main_theorem_that_names_a_definition_is_shown_with_it() {
+    // Comparator-style projects state the main theorem as `theorem main : MainTheorem`; the definition is the claim.
+    let mut audit = slop_audit();
+    let d = audit.decls.iter_mut().find(|d| d.src.name == "Slop.thm_main").unwrap();
+    d.src.signature = "theorem thm_main : StandingHyp".into();
+    audit.trusted_surface = vec!["Slop.StandingHyp".into()];
+    let doc = Html::parse_document(&render(&audit));
+    let claim = doc.select(&sel("#claim")).next().unwrap();
+    assert_eq!(source_of_in(claim, "def StandingHyp"), "lean-source");
 }
