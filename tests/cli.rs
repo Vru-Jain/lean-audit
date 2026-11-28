@@ -73,7 +73,11 @@ fn analyze_works_without_a_comparator_file_or_a_paper() {
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     let audit: Audit =
         serde_json::from_str(&std::fs::read_to_string(dir.join(".lake/lean-audit/audit.json")).unwrap()).unwrap();
-    assert_eq!(audit.project.roots, ["Plain.double_eq", "Plain.main", "Plain.side"]);
+    // Automatic main theorems: those no other main theorem reaches, the widest-reaching first.
+    let roots = &audit.project.roots;
+    assert_eq!(roots[0], "Plain.uses_all", "{roots:?}");
+    let pos = |n: &str| roots.iter().position(|r| r == n).unwrap_or_else(|| panic!("{n} not a root: {roots:?}"));
+    assert!(pos("Plain.main") < pos("Plain.double_eq"), "{roots:?}");
     assert!(audit.paper.is_none() && audit.statements.is_empty() && audit.alignment.is_empty());
     assert!(audit.flags.iter().all(|f| f.statement.is_none()), "{:?}", audit.flags);
 }

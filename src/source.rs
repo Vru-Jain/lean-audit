@@ -3,9 +3,11 @@
 
 use crate::project::ProjectInfo;
 use anyhow::{bail, Context, Result};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SrcDecl {
@@ -30,6 +32,14 @@ pub fn read_project_decls(p: &ProjectInfo) -> Result<Vec<SrcDecl>> {
         if p.libs.iter().any(|l| l == root) {
             out.extend(f.decls(&p.dir, |_| true)?);
         }
+    }
+    // Two modules may each have a private `aux`; such a name stays the kernel's, so each is judged on its own.
+    let mut count: HashMap<String, usize> = HashMap::new();
+    for d in &out {
+        *count.entry(d.name.clone()).or_default() += 1;
+    }
+    for d in out.iter_mut().filter(|d| d.kernel_name.starts_with("_private.") && count[&d.name] > 1) {
+        d.name = d.kernel_name.clone();
     }
     Ok(out)
 }
@@ -91,7 +101,8 @@ pub fn top_theorems(p: &ProjectInfo) -> Result<Vec<String>> {
 }
 
 /// Fills empty `roots` with the top theorems, and checks that named roots are declared in the built sources.
-pub fn resolve_roots(p: &mut ProjectInfo) -> Result<()> {
+/// True when the roots were found automatically.
+pub fn resolve_roots(p: &mut ProjectInfo) -> Result<bool> {
     if p.roots.is_empty() {
         p.roots = top_theorems(p)?;
         if p.roots.is_empty() {
@@ -100,7 +111,7 @@ pub fn resolve_roots(p: &mut ProjectInfo) -> Result<()> {
                 p.dir.display()
             );
         }
-        return Ok(());
+        return Ok(true);
     }
     let decls = read_project_decls(p)?;
     let missing: Vec<&str> = p
@@ -116,11 +127,10 @@ pub fn resolve_roots(p: &mut ProjectInfo) -> Result<()> {
             missing.join(", ")
         );
     }
-    Ok(())
+    Ok(false)
 }
 
 fn is_theorem(signature: &str) -> bool {
-    const MODIFIERS: [&str; 7] = ["private", "protected", "noncomputable", "nonrec", "partial", "unsafe", "public"];
     signature.split_whitespace().find(|w| !MODIFIERS.contains(w)).is_some_and(|w| w == "theorem" || w == "lemma")
 }
 
@@ -261,6 +271,11 @@ impl IleanFile {
             if !keep(&name) {
                 continue;
             }
+            // A field or constructor has a name of its own but sits inside its type's range: it is part of that type.
+            let inside_another = |(k, &(a, b)): (&String, &(u32, u32))| k != kname && a <= *sel && *sel <= b;
+            if !self.full.contains_key(kname) && self.full.iter().any(inside_another) {
+                continue;
+            }
             let (start, end) = match self.full.get(kname) {
                 Some(&r) => r,
                 None => derive_range(&lines, *sel, &starts),
@@ -279,9 +294,21 @@ impl IleanFile {
                 signature,
             });
         }
+        // `attribute [implemented_by f] g` adds to g's attributes as `@[implemented_by f]` would.
+        for c in lines.iter().filter_map(|l| ATTRIBUTE_COMMAND.captures(l)) {
+            let attrs: Vec<String> = c[1].split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+            for target in c[2].split_whitespace() {
+                let suffix = format!(".{target}");
+                if let Some(d) = out.iter_mut().find(|d| d.name == target || d.name.ends_with(&suffix)) {
+                    d.attributes.extend(attrs.iter().cloned());
+                }
+            }
+        }
         Ok(out)
     }
 }
+
+static ATTRIBUTE_COMMAND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^attribute\s+\[([^\]]*)\]\s+(.+)$").unwrap());
 
 /// For declarations `.ilean` lists only by name: back over attributes and a docstring, forward to the line
 /// before the next declaration, without trailing blank lines.
@@ -301,6 +328,9 @@ fn derive_range(lines: &[&str], sel: u32, starts: &[u32]) -> (u32, u32) {
         }
     }
     let next = starts.iter().copied().filter(|&s| s > sel).min().map_or(lines.len(), |s| s as usize);
+    // A declaration's body is indented; the next line that starts at the margin is the next command (a docstring,
+    // an attribute, `variable`, ...).
+    let next = (sel as usize + 1..next).find(|&i| lines[i].starts_with(|c: char| !c.is_whitespace())).unwrap_or(next);
     let mut end = next.saturating_sub(1).max(sel as usize);
     while end > sel as usize && lines[end].trim().is_empty() {
         end -= 1;
@@ -341,7 +371,15 @@ fn closing_bracket(s: &str) -> Option<usize> {
     None
 }
 
+/// Words that may come before a declaration's keyword.
+const MODIFIERS: [&str; 8] =
+    ["private", "protected", "noncomputable", "nonrec", "partial", "unsafe", "public", "scoped"];
+
 fn signature_of(s: &str) -> String {
+    // A line starting with `|` ends the signature at a constructor or a match arm; elsewhere it is a conclusion
+    // that begins with an absolute value, `|x| ≤ C`.
+    let inductive =
+        matches!(s.split_whitespace().find(|w| !MODIFIERS.contains(w)), Some("inductive" | "structure" | "class"));
     let mut depth = 0i32;
     let mut line_start = true;
     let mut prev = ' ';
@@ -356,7 +394,8 @@ fn signature_of(s: &str) -> String {
             let at_where = prev.is_whitespace()
                 && tail.starts_with("where")
                 && tail[5..].chars().next().is_none_or(char::is_whitespace);
-            if tail.starts_with(":=") || (line_start && c == '|') || at_where {
+            let arm = line_start && c == '|' && (inductive || tail.lines().next().is_some_and(|l| l.contains("=>")));
+            if tail.starts_with(":=") || arm || at_where {
                 return s[..i].trim_end().to_string();
             }
         }

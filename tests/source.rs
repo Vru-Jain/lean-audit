@@ -111,3 +111,43 @@ fn roots_default_to_the_top_theorems_and_named_ones_must_exist() {
     let e = resolve_roots(&mut p).unwrap_err().to_string();
     assert!(e.contains("Slop.nope") && !e.contains("Slop.thm_main"), "{e}");
 }
+
+mod common;
+
+#[test]
+fn a_conclusion_line_starting_with_a_bar_stays_in_the_signature() {
+    let p = load_project(&common::plain_dir(), &[]).unwrap();
+    let ds = read_project_decls(&p).unwrap();
+    let d = decl(&ds, "Plain.natAbs_two");
+    assert!(d.signature.ends_with("|a| ≤ 2"), "{}", d.signature);
+    assert_eq!(decl(&ds, "Plain.Box").signature, "inductive Box", "an inductive still stops before its constructors");
+}
+
+#[test]
+fn fields_and_constructors_belong_to_their_type() {
+    let p = load_project(&common::plain_dir(), &[]).unwrap();
+    let names: Vec<String> = read_project_decls(&p).unwrap().into_iter().map(|d| d.name).collect();
+    for n in ["Plain.Pt", "Plain.Box", "Plain.Weight"] {
+        assert!(names.contains(&n.to_string()), "{n} missing");
+    }
+    for n in ["Plain.Pt.x", "Plain.Pt.y", "Plain.Box.mk"] {
+        assert!(!names.contains(&n.to_string()), "{n} read as a declaration of its own");
+    }
+}
+
+#[test]
+fn attribute_commands_count_as_attributes() {
+    let p = load_project(&common::plain_dir(), &[]).unwrap();
+    let ds = read_project_decls(&p).unwrap();
+    assert!(decl(&ds, "Plain.slowId2").attributes.iter().any(|a| a == "implemented_by fastId"));
+}
+
+#[test]
+fn same_named_private_theorems_keep_their_kernel_names() {
+    let p = load_project(&common::plain_dir(), &[]).unwrap();
+    let ds = read_project_decls(&p).unwrap();
+    decl(&ds, "_private.Plain.Basic.0.Plain.aux");
+    decl(&ds, "_private.Plain.Shapes.0.Plain.aux");
+    // A private name that is unique keeps its plain name.
+    decl(&ds, "Plain.unusedHelper");
+}

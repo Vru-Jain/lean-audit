@@ -35,7 +35,7 @@ pub fn audit_path(p: &ProjectInfo) -> PathBuf {
 
 pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
     let mut p = load_project(&a.dir, &a.theorems)?;
-    crate::source::resolve_roots(&mut p)?;
+    let roots_auto = crate::source::resolve_roots(&mut p)?;
     let mut res: Vec<StageResource> = std::fs::read_to_string(p.dir.join(".lake/lean-audit/prepare-resources.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -47,6 +47,9 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
         timed("recheck", &mut res, || recheck_export(&export))?;
     }
     let k = timed("kernel", &mut res, || load_export(&export))?;
+    if roots_auto {
+        crate::graph::rank_roots(&mut p.roots, &k, &src);
+    }
     let project_idx = timed("index", &mut res, || index_theorem_types(&export))?;
     let library_idx = a.library_index.as_deref().map(read_index).transpose()?;
     let lean = timed("graph", &mut res, || {

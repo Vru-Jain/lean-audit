@@ -13,4 +13,6 @@ theorem step (n : Nat) : n ≤ n + 1 := Nat.le_succ n
 
 private theorem unusedHelper (n : Nat) : n = n := rfl
 
+private theorem aux : 1 = 1 := rfl
+
 end Plain

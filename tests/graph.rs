@@ -153,7 +153,7 @@ fn unnamed_and_underscored_binders_are_not_unused_hypotheses() {
 /// The plain fixture: a lakefile.lean, no Comparator file, no paper and no Paper tags.
 fn plain() -> LeanAnalysis {
     let dir = Path::new("fixtures/plain");
-    for f in ["Plain.ilean", "Plain/Basic.ilean", "Plain/Main.ilean"] {
+    for f in ["Plain.ilean", "Plain/Basic.ilean", "Plain/Main.ilean", "Plain/Shapes.ilean"] {
         let built = dir.join(".lake/build/lib/lean").join(f);
         if !built.exists() {
             std::fs::create_dir_all(built.parent().unwrap()).unwrap();
@@ -178,6 +178,36 @@ fn without_paper_tags_the_route_runs_through_documented_theorems() {
 #[test]
 fn without_a_statement_module_no_definition_is_outside_it() {
     let a = plain();
-    assert_eq!(a.trusted_surface, ["Plain.double"]);
+    assert!(a.trusted_surface.contains(&"Plain.double".to_string()), "{:?}", a.trusted_surface);
     assert!(a.flags.iter().all(|f| f.kind != FlagKind::TrustedDefOutsideStatement), "{:?}", a.flags);
+}
+
+#[test]
+fn opaque_swapped_and_external_code_on_the_route_is_flagged() {
+    let a = plain();
+    let has = |k: FlagKind, d: &str| a.flags.iter().any(|f| f.kind == k && f.decl.as_deref() == Some(d));
+    assert!(has(FlagKind::OpaqueOnRoute, "Plain.secret"), "{:?}", a.flags);
+    assert!(has(FlagKind::ImplementedBy, "Plain.slowId"));
+    assert!(has(FlagKind::ImplementedBy, "Plain.slowId2"), "a separate `attribute [implemented_by]` command counts");
+    assert!(has(FlagKind::Extern, "Plain.extFn"));
+}
+
+#[test]
+fn a_definition_used_only_in_a_constructor_is_in_the_trusted_surface() {
+    let a = plain();
+    for d in ["Plain.Box", "Plain.Weight"] {
+        assert!(a.trusted_surface.contains(&d.to_string()), "{d} missing from {:?}", a.trusted_surface);
+    }
+}
+
+#[test]
+fn same_named_private_theorems_are_judged_apart() {
+    let a = plain();
+    let dead = |d: &str| a.flags.iter().any(|f| f.kind == FlagKind::DeadCode && f.decl.as_deref() == Some(d));
+    assert!(dead("_private.Plain.Basic.0.Plain.aux"), "{:?}", a.flags);
+    assert!(!dead("_private.Plain.Shapes.0.Plain.aux"), "the one uses_all uses is live");
+    assert!(
+        !a.flags.iter().any(|f| f.decl.as_deref().is_some_and(|d| d.starts_with("Plain.Pt."))),
+        "fields are part of Pt"
+    );
 }

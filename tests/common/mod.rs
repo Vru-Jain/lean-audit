@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 /// `lake build` would.
 pub fn plain_dir() -> PathBuf {
     let dir = Path::new("fixtures/plain");
-    for f in ["Plain.ilean", "Plain/Basic.ilean", "Plain/Main.ilean"] {
+    for f in ["Plain.ilean", "Plain/Basic.ilean", "Plain/Main.ilean", "Plain/Shapes.ilean"] {
         let built = dir.join(".lake/build/lib/lean").join(f);
         if !built.exists() {
             std::fs::create_dir_all(built.parent().unwrap()).unwrap();

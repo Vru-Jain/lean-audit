@@ -80,13 +80,33 @@ fn is_internal(plain: &str) -> bool {
 struct Ctx<'a> {
     by_name: HashMap<&'a str, &'a KDecl>,
     plain_to_kernel: HashMap<String, &'a str>,
+    /// Kernel name to source name; the two differ for private declarations.
+    kernel_to_src: HashMap<&'a str, &'a str>,
     src: HashMap<&'a str, &'a SrcDecl>,
 }
 
 impl<'a> Ctx<'a> {
+    fn new(k: &'a [KDecl], s: &'a [SrcDecl]) -> Self {
+        Ctx {
+            by_name: k.iter().map(|d| (d.name.as_str(), d)).collect(),
+            plain_to_kernel: s.iter().map(|d| (d.name.clone(), d.kernel_name.as_str())).collect(),
+            kernel_to_src: s.iter().map(|d| (d.kernel_name.as_str(), d.name.as_str())).collect(),
+            src: s.iter().map(|d| (d.name.as_str(), d)).collect(),
+        }
+    }
+
     /// The source declaration a kernel name belongs to: itself, or the nearest enclosing source declaration
     /// for auxiliary names (`Slop.matchy.match_1` belongs to `Slop.matchy`).
     fn owner(&self, kname: &str) -> Option<&'a str> {
+        // The kernel name first, so two private declarations of the same name stay apart.
+        let mut cur = kname;
+        loop {
+            if let Some(k) = self.kernel_to_src.get(cur) {
+                return Some(k);
+            }
+            let Some((pre, _)) = cur.rsplit_once('.') else { break };
+            cur = pre;
+        }
         let plain = normalize_decl_name(kname);
         let mut cur = plain.as_str();
         loop {
@@ -110,6 +130,35 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// Orders main theorems found automatically: drops any that another one reaches, then puts the one using the most
+/// project declarations first, so the report leads with the result the project builds up to.
+pub fn rank_roots(roots: &mut Vec<String>, k: &[KDecl], s: &[SrcDecl]) {
+    let cx = Ctx::new(k, s);
+    let reach = |root: &str| {
+        let mut owners = BTreeSet::new();
+        let mut seen = HashSet::new();
+        let mut stack: Vec<&str> = cx.deps(root).map(String::as_str).collect();
+        while let Some(n) = stack.pop() {
+            // Library code never uses the project, so the walk stays inside it.
+            let Some(o) = cx.owner(n) else { continue };
+            if seen.insert(n) {
+                owners.insert(o);
+                stack.extend(cx.deps(n).map(String::as_str));
+            }
+        }
+        owners.remove(cx.owner(root).unwrap_or_default());
+        owners
+    };
+    let sets: Vec<(String, BTreeSet<&str>)> = roots.iter().map(|r| (r.clone(), reach(r))).collect();
+    let mut kept: Vec<(&String, usize)> = sets
+        .iter()
+        .filter(|(r, _)| cx.owner(r).is_none_or(|o| !sets.iter().any(|(_, set)| set.contains(o))))
+        .map(|(r, set)| (r, set.len()))
+        .collect();
+    kept.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    *roots = kept.into_iter().map(|(r, _)| r.clone()).collect();
+}
+
 pub fn analyze_lean(
     p: &ProjectInfo,
     k: &[KDecl],
@@ -118,11 +167,7 @@ pub fn analyze_lean(
     library_idx: Option<&HashMap<String, u64>>,
     paper_namespace: &str,
 ) -> LeanAnalysis {
-    let cx = Ctx {
-        by_name: k.iter().map(|d| (d.name.as_str(), d)).collect(),
-        plain_to_kernel: k.iter().map(|d| (normalize_decl_name(&d.name), d.name.as_str())).collect(),
-        src: s.iter().map(|d| (d.name.as_str(), d)).collect(),
-    };
+    let cx = Ctx::new(k, s);
     let mut flags = Vec::new();
 
     // Reachability from the roots, through type and value edges, over the whole export.
@@ -242,7 +287,14 @@ pub fn analyze_lean(
         }
     }
 
-    // Trusted surface: project definitions the roots' statements depend on.
+    // Trusted surface: project definitions the roots' statements depend on. An inductive type's meaning includes
+    // its constructors' types.
+    let mut ctors: HashMap<&str, Vec<&KDecl>> = HashMap::new();
+    for d in k.iter().filter(|d| d.kind == DeclKind::Constructor) {
+        if let Some((ty, _)) = d.name.rsplit_once('.') {
+            ctors.entry(ty).or_default().push(d);
+        }
+    }
     let mut surface: BTreeSet<&str> = BTreeSet::new();
     let mut seen = HashSet::new();
     let mut stack: Vec<&str> = p
@@ -267,6 +319,9 @@ pub fn analyze_lean(
         if matches!(d.kind, DeclKind::Definition | DeclKind::Opaque) {
             next.extend(d.value_consts.iter().map(String::as_str));
         }
+        if d.kind == DeclKind::Inductive {
+            next.extend(ctors.get(c).into_iter().flatten().flat_map(|k| k.type_consts.iter().map(String::as_str)));
+        }
         stack.extend(next.into_iter().filter(|n| cx.is_project(n)));
     }
     // Only a Comparator challenge module says where the statement is meant to live.
@@ -289,7 +344,7 @@ pub fn analyze_lean(
 
     // Dead code.
     for d in s {
-        if src_reachable(&d.name) || is_internal(&d.name) {
+        if src_reachable(&d.name) || is_internal(&normalize_decl_name(&d.name)) {
             continue;
         }
         let (kind, detail) = if is_tagged(&d.name) {
