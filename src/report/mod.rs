@@ -435,9 +435,9 @@ impl<'a> View<'a> {
             section #map data-source="computed" aria-labelledby="mp" {
                 h2 #mp { span.term tabindex="0" data-note="Each claim sits in a column by how far below the main theorems it is. Hover or focus one to draw what it uses." { "Claim map" } }
                 p.legend {
-                    span.key data-status="ok" { "clean" } " "
-                    span.key data-status="check" { "check" } " "
-                    span.key data-status="bad" { "serious" } " "
+                    span.key data-status="ok" { "no warnings" } " "
+                    span.key data-status="check" { "Medium warnings" } " "
+                    span.key data-status="bad" { "High or Critical" } " "
                     span.key data-status="absent" { "no Lean" } " "
                     span.where { "Rounded: theorem. Square: definition." }
                 }
@@ -713,8 +713,8 @@ pub fn render(audit: &Audit) -> String {
                         li { a href="#claim" { "The claim" } }
                         li { a href="#definitions" { "Definitions" } }
                         li { a href="#map" { "Claim map" } }
-                        li { a href="#claims" { "Claims" } }
                         li { a href="#flags" { "Things to check" } }
+                        li { a href="#claims" { "Claims" } }
                     }
                     div.progress aria-hidden="true" {}
                 }
@@ -722,8 +722,8 @@ pub fn render(audit: &Audit) -> String {
                     (v.claim())
                     (v.definitions())
                     (v.map_section(&m))
-                    (v.claims())
                     (v.flags())
+                    (v.claims())
                 }
                 aside #decl data-source="computed" hidden aria-label="Declaration" tabindex="-1" {
                     button.close type="button" { "Close" }

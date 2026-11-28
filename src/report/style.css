@@ -149,6 +149,7 @@ button { font: inherit; }
   transition: color 150ms ease;
 }
 .toc a:hover { color: var(--ink); }
+.toc a[aria-current] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--link); }
 .progress { height: 2px; background: var(--link); transform-origin: 0 50%; transform: scaleX(0); }
 @supports (animation-timeline: scroll()) {
   .progress { animation: read linear both; animation-timeline: scroll(root); }
@@ -227,7 +228,8 @@ th { font-size: var(--t-sm); color: var(--muted); font-weight: 400; }
 .key[data-status="absent"]::before { border-color: var(--absent); border-style: dashed; }
 .legend .where { margin-left: 0; }
 
-.mapframe { overflow: auto; max-height: 80vh; border: 1px solid var(--hair); border-radius: 6px; overscroll-behavior: contain; }
+.mapframe { overflow: auto; max-height: 80vh; padding: var(--s2); border: 1px solid var(--hair); border-radius: 6px; overscroll-behavior: contain; }
+.claimmap text.colhead { fill: var(--muted); font-size: 12px; }
 .claimmap { display: block; font-family: var(--serif); font-size: 13px; }
 .claimmap text { dominant-baseline: central; text-anchor: middle; fill: var(--ink); pointer-events: none; }
 .claimmap .hit { fill: transparent; }

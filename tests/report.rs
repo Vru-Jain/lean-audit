@@ -279,3 +279,21 @@ fn a_main_theorem_that_names_a_definition_is_shown_with_it() {
     let claim = doc.select(&sel("#claim")).next().unwrap();
     assert_eq!(source_of_in(claim, "def StandingHyp"), "lean-source");
 }
+
+#[test]
+fn map_columns_say_how_far_below_the_main_theorems_they_are() {
+    let doc = Html::parse_document(html());
+    let heads: Vec<String> = doc.select(&sel("#map text.colhead")).map(|t| t.text().collect()).collect();
+    assert_eq!(heads, ["Main theorems", "Used directly"]);
+    let legend: Vec<String> = doc.select(&sel("#map .legend .key")).map(|k| k.text().collect()).collect();
+    assert_eq!(legend, ["no warnings", "Medium warnings", "High or Critical", "no Lean"]);
+}
+
+#[test]
+fn warnings_come_before_the_long_list_of_claims() {
+    let doc = Html::parse_document(html());
+    let order: Vec<&str> = doc.select(&sel("main > section")).filter_map(|s| s.value().attr("id")).collect();
+    assert_eq!(order, ["claim", "definitions", "map", "flags", "claims"]);
+    let toc: Vec<&str> = doc.select(&sel("nav.toc a")).filter_map(|a| a.value().attr("href")).collect();
+    assert_eq!(toc, ["#claim", "#definitions", "#map", "#flags", "#claims"]);
+}

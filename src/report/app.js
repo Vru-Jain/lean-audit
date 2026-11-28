@@ -86,6 +86,22 @@
     });
   }
 
+  // The section list along the top marks the section being read.
+  const tocLinks = new Map([...document.querySelectorAll(".toc a")].map((a) => [a.getAttribute("href").slice(1), a]));
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          if (!en.isIntersecting) continue;
+          for (const a of tocLinks.values()) a.removeAttribute("aria-current");
+          tocLinks.get(en.target.id)?.setAttribute("aria-current", "location");
+        }
+      },
+      { rootMargin: "-20% 0px -75% 0px" },
+    );
+    for (const s of document.querySelectorAll("main > section")) io.observe(s);
+  }
+
   // The section rail follows the reader's scroll position.
   const railLinks = new Map([...document.querySelectorAll(".rail a")].map((a) => [a.getAttribute("href").slice(1), a]));
   if (railLinks.size && "IntersectionObserver" in window) {

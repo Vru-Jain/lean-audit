@@ -15,8 +15,10 @@ const NODE_H: f32 = 30.0;
 /// Each node's hit area is this tall, a phone's touch target; rows are spaced so hit areas never overlap.
 const HIT_H: f32 = 44.0;
 const ROW_H: f32 = 46.0;
-/// Room above the first row for its hit area.
+/// Room around the drawing, and above the first row for its hit area.
 const PAD: f32 = 12.0;
+/// Height of the column captions above the first row.
+const CAPTION_H: f32 = 28.0;
 /// Longer labels are cut from the front; the full name is in the node's title.
 const LABEL_CHARS: usize = 22;
 
@@ -43,6 +45,7 @@ pub struct ClaimMap {
     pub data: MapData,
     width: f32,
     height: f32,
+    cols: usize,
 }
 
 /// Worst severity among a claim's flags, as a map status: anything Critical or High is "bad", Medium "check".
@@ -177,7 +180,7 @@ impl<'a> View<'a> {
             col.sort_by(|x, y| (x.order, &x.key).cmp(&(y.order, &y.key)));
             rows = rows.max(col.len());
             for (r, n) in col.into_iter().enumerate() {
-                data.pos.insert(n.key.clone(), [PAD + d as f32 * COL_W, PAD + r as f32 * ROW_H]);
+                data.pos.insert(n.key.clone(), [PAD + d as f32 * COL_W, PAD + CAPTION_H + r as f32 * ROW_H]);
                 placed.push((n, d, r));
             }
         }
@@ -198,7 +201,8 @@ impl<'a> View<'a> {
             absent,
             data,
             width: 2.0 * PAD + (cols - 1) as f32 * COL_W + NODE_W,
-            height: 2.0 * PAD + (rows.max(1) - 1) as f32 * ROW_H + NODE_H,
+            height: 2.0 * PAD + CAPTION_H + (rows.max(1) - 1) as f32 * ROW_H + NODE_H,
+            cols,
         }
     }
 }
@@ -216,9 +220,14 @@ pub fn render(m: &ClaimMap) -> Markup {
         div.mapframe {
             svg.claimmap viewBox=(format!("0 0 {} {}", m.width, m.height)) width=(m.width) height=(m.height)
                 role="group" aria-label="Claims by what they rest on" {
+                @for d in 0..m.cols {
+                    text.colhead x=(PAD + d as f32 * COL_W + NODE_W / 2.0) y=(PAD + CAPTION_H / 2.0 - 4.0) {
+                        @match d { 0 => "Main theorems", 1 => "Used directly", _ => (format!("{d} steps below")) }
+                    }
+                }
                 g.edges {}
                 @for (n, d, r) in &m.placed {
-                    @let (x, y) = (PAD + *d as f32 * COL_W, PAD + *r as f32 * ROW_H);
+                    @let (x, y) = (PAD + *d as f32 * COL_W, PAD + CAPTION_H + *r as f32 * ROW_H);
                     a.node href=(n.href) data-node=(n.key) data-status=(n.status) {
                         @if n.key.chars().count() > LABEL_CHARS { title { (n.key) } }
                         rect.hit x=(x) y=(y - (HIT_H - NODE_H) / 2.0) width=(NODE_W) height=(HIT_H) {}
