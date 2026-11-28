@@ -71,7 +71,7 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
             let (rows, mut flags) = align(&statements, &lean.records);
             let lits: HashMap<String, BTreeSet<u64>> =
                 k.iter().map(|d| (d.name.clone(), d.type_nat_lits.clone())).collect();
-            flags.extend(paper_checks(&statements, &rows, &lean.records, &lean.route_edges, &lits));
+            flags.extend(paper_checks(&statements, &rows, &lean.route_edges, &lits));
             (rows, flags)
         })
     };

@@ -35,7 +35,7 @@ fn fx() -> &'static Fx {
         let (rows, mut flags) = align(&statements, &lean.records);
         let lits: HashMap<String, BTreeSet<u64>> =
             k.iter().map(|d| (d.name.clone(), d.type_nat_lits.clone())).collect();
-        flags.extend(paper_checks(&statements, &rows, &lean.records, &lean.route_edges, &lits));
+        flags.extend(paper_checks(&statements, &rows, &lean.route_edges, &lits));
         Fx { statements, lean, rows, flags }
     })
 }
@@ -273,4 +273,70 @@ fn statements_with_similar_wording_are_not_restatements() {
     let (rows, _) = align(&st, &[r]);
     let ids: Vec<&str> = rows.iter().map(|r| r.statement.as_str()).collect();
     assert_eq!(ids, ["Proposition E.5"]);
+}
+
+#[test]
+fn a_proof_step_carries_the_uses_of_its_statement() {
+    // Proposition K.5's proof runs through its tagged step `next_round`, which uses Lemma K.4.
+    let st = paper(
+        "Lemma K.4. Postponing.
+Proof. Direct.
+Proposition K.5. Next scale.
+Proof. By Lemma K.4.
+",
+    );
+    let rows = vec![
+        AlignRow {
+            statement: "Lemma K.4".into(),
+            lean: vec!["P.post".into()],
+            method: "header".into(),
+            score: 1.0,
+            parts: vec![],
+        },
+        AlignRow {
+            statement: "Proposition K.5".into(),
+            lean: vec!["P.next".into()],
+            method: "header".into(),
+            score: 1.0,
+            parts: vec!["P.next_round".into()],
+        },
+    ];
+    let edges =
+        vec![("P.next".to_string(), "P.next_round".to_string()), ("P.next_round".to_string(), "P.post".to_string())];
+    let flags = paper_checks(&st, &rows, &edges, &HashMap::new());
+    assert!(flags.iter().all(|f| f.kind != FlagKind::RouteCitedUnused), "{flags:?}");
+}
+
+#[test]
+fn a_proof_step_of_another_statement_is_not_that_statement() {
+    // Proposition E.10's Lean uses a step of E.5's proof, not E.5 itself: the printed citation is unused.
+    let st = paper(
+        "Proposition E.5. Lower bound.
+Proof. Direct.
+Proposition E.10. Rate.
+Proof. By Proposition E.5.
+",
+    );
+    let rows = vec![
+        AlignRow {
+            statement: "Proposition E.5".into(),
+            lean: vec!["P.lower".into()],
+            method: "header".into(),
+            score: 1.0,
+            parts: vec!["P.lower_sum".into()],
+        },
+        AlignRow {
+            statement: "Proposition E.10".into(),
+            lean: vec!["P.rate".into()],
+            method: "header".into(),
+            score: 1.0,
+            parts: vec![],
+        },
+    ];
+    let edges = vec![("P.rate".to_string(), "P.lower_sum".to_string())];
+    let flags = paper_checks(&st, &rows, &edges, &HashMap::new());
+    assert!(
+        flags.iter().any(|f| f.kind == FlagKind::RouteCitedUnused && f.detail.contains("Proposition E.5")),
+        "{flags:?}"
+    );
 }

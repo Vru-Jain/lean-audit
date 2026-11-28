@@ -324,10 +324,53 @@ pub fn scope_flags(flags: &mut Vec<Flag>, rows: &[AlignRow], roots: &[String]) {
     }
 }
 
+/// For each aligned statement, the other statements its Lean proof uses: along the route from its counterpart and
+/// proof steps, through untagged declarations and proof steps (its own or another statement's), up to the first
+/// counterpart of another statement.
+pub fn statement_uses<'a>(
+    rows: &'a [AlignRow],
+    route_edges: &'a [(String, String)],
+) -> HashMap<&'a str, BTreeSet<&'a str>> {
+    let mut succ: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (x, y) in route_edges {
+        succ.entry(x).or_default().push(y);
+    }
+    let mut counterpart_of: HashMap<&str, Vec<&str>> = HashMap::new();
+    for r in rows {
+        for l in &r.lean {
+            counterpart_of.entry(l).or_default().push(&r.statement);
+        }
+    }
+    rows.iter()
+        .map(|row| {
+            let mut used = BTreeSet::new();
+            let mut seen = std::collections::HashSet::new();
+            let mut stack: Vec<&str> = row
+                .lean
+                .iter()
+                .chain(&row.parts)
+                .flat_map(|d| succ.get(d.as_str()).into_iter().flatten().copied())
+                .collect();
+            while let Some(n) = stack.pop() {
+                if !seen.insert(n) || row.lean.iter().any(|l| l == n) {
+                    continue;
+                }
+                let others: Vec<&str> =
+                    counterpart_of.get(n).into_iter().flatten().copied().filter(|s| *s != row.statement).collect();
+                if others.is_empty() {
+                    stack.extend(succ.get(n).into_iter().flatten().copied());
+                } else {
+                    used.extend(others);
+                }
+            }
+            (row.statement.as_str(), used)
+        })
+        .collect()
+}
+
 pub fn paper_checks(
     statements: &[Statement],
     rows: &[AlignRow],
-    records: &[DeclRecord],
     route_edges: &[(String, String)],
     nat_lits: &HashMap<String, BTreeSet<u64>>,
 ) -> Vec<Flag> {
@@ -335,7 +378,7 @@ pub fn paper_checks(
     let by_id: HashMap<&str, &Statement> = statements.iter().map(|s| (s.id.as_str(), s)).collect();
     let stmt_of: HashMap<&str, &str> =
         rows.iter().flat_map(|r| r.lean.iter().map(move |l| (l.as_str(), r.statement.as_str()))).collect();
-    let known: BTreeSet<&str> = records.iter().map(|r| r.src.name.as_str()).collect();
+    let uses = statement_uses(rows, route_edges);
 
     for row in rows {
         let Some(s) = by_id.get(row.statement.as_str()) else { continue };
@@ -364,12 +407,7 @@ pub fn paper_checks(
         if s.proof.trim().is_empty() {
             continue;
         }
-        let used: BTreeSet<&str> = route_edges
-            .iter()
-            .filter(|(a, b)| row.lean.contains(a) && known.contains(b.as_str()))
-            .filter_map(|(_, b)| stmt_of.get(b.as_str()).copied())
-            .filter(|u| *u != s.id)
-            .collect();
+        let used = &uses[row.statement.as_str()];
         for c in s.cites.iter().filter(|c| **c != s.id && !used.contains(c.as_str())) {
             let why = if stmt_of.values().any(|v| v == c) { "" } else { " (it has no Lean counterpart)" };
             flags.push(Flag::new(

@@ -217,6 +217,8 @@ struct View<'a> {
     a: &'a Audit,
     rec: HashMap<&'a str, &'a DeclRecord>,
     stmt_of: HashMap<&'a str, &'a str>,
+    /// Statement to the other statements its Lean proof uses.
+    uses: HashMap<&'a str, BTreeSet<&'a str>>,
     flags_by_decl: HashMap<&'a str, Vec<&'a Flag>>,
     flags_by_stmt: HashMap<&'a str, Vec<&'a Flag>>,
     library: HashMap<&'a str, &'a crate::model::LibraryDoc>,
@@ -241,6 +243,7 @@ impl<'a> View<'a> {
             a,
             rec: a.decls.iter().map(|d| (d.src.name.as_str(), d)).collect(),
             stmt_of,
+            uses: crate::align::statement_uses(&a.alignment, &a.route_edges),
             flags_by_decl,
             flags_by_stmt,
             library: a.library.iter().map(|l| (l.name.as_str(), l)).collect(),
@@ -523,17 +526,8 @@ impl<'a> View<'a> {
     fn card(&self, s: &Statement) -> Markup {
         let row = self.a.alignment.iter().find(|r| r.statement == s.id);
         let first_kind = row.and_then(|r| r.lean.first()).and_then(|l| self.rec.get(l.as_str())).and_then(|d| d.kind);
-        let lean_uses: BTreeSet<&str> = row
-            .map(|r| {
-                self.a
-                    .route_edges
-                    .iter()
-                    .filter(|(x, _)| r.lean.contains(x))
-                    .filter_map(|(_, y)| self.stmt_of.get(y.as_str()).copied())
-                    .filter(|y| *y != s.id)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let none = BTreeSet::new();
+        let lean_uses = self.uses.get(s.id.as_str()).unwrap_or(&none);
         let flags: Vec<&Flag> = self
             .flags_by_stmt
             .get(s.id.as_str())
@@ -574,7 +568,7 @@ impl<'a> View<'a> {
                             dt { "Printed proof cites" }
                             dd { @for c in &s.cites { span.miss[!lean_uses.contains(c.as_str())] { (c) } " " } @if s.cites.is_empty() { "nothing" } }
                             dt { "Lean proof uses" }
-                            dd { @for u in &lean_uses { span.miss[!s.cites.iter().any(|c| c == u)] { (u) } " " } @if lean_uses.is_empty() { "no other numbered statement" } }
+                            dd { @for u in lean_uses { span.miss[!s.cites.iter().any(|c| c == u)] { (u) } " " } @if lean_uses.is_empty() { "no other numbered statement" } }
                         }
                     }
                 }
