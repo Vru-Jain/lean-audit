@@ -162,6 +162,7 @@ button { font: inherit; }
 .main-thm .doc { margin-top: var(--s2); }
 .says { margin: var(--s3) 0 var(--s2); color: var(--muted); font-size: var(--t-sm); }
 .more-main { margin: 0 0 var(--s4); }
+.bench { margin: var(--s4) 0 0; color: var(--muted); font-size: var(--t-sm); max-width: 70ch; }
 .more-main ul { list-style: none; padding: 0; margin: var(--s2) 0 0; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); }
 
 /* Four steps of what Lean guarantees: a real sequence, so numbered. */

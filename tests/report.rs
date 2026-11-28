@@ -211,7 +211,8 @@ fn four_guarantee_steps_with_their_results() {
     let steps: Vec<ElementRef> = doc.select(&sel("#claim ol.steps > li")).collect();
     assert_eq!(steps.len(), 4);
     // The slop fixture uses sorry, native_decide and an axiom of its own.
-    assert_eq!(steps[0].value().attr("data-status"), Some("ok"));
+    assert_eq!(steps[0].value().attr("data-status"), Some("bad"), "the main theorem rests on sorry");
+    assert!(steps[0].text().collect::<String>().contains("sorry"), "{}", steps[0].html());
     assert_eq!(steps[1].value().attr("data-status"), Some("bad"));
     assert!(steps[1].text().collect::<String>().contains("sorryAx"));
     assert_eq!(steps[2].value().attr("data-status"), Some("check"));
@@ -296,4 +297,22 @@ fn warnings_come_before_the_long_list_of_claims() {
     assert_eq!(order, ["claim", "definitions", "map", "flags", "claims"]);
     let toc: Vec<&str> = doc.select(&sel("nav.toc a")).filter_map(|a| a.value().attr("href")).collect();
     assert_eq!(toc, ["#claim", "#definitions", "#map", "#flags", "#claims"]);
+}
+
+#[test]
+fn benchmark_scores_appear_when_an_answer_key_was_given() {
+    let mut audit = slop_audit();
+    audit.bench = Some(lean_audit::model::BenchScores {
+        align_precision: 0.93,
+        align_recall: 0.76,
+        differences_caught: (7, 10),
+        routes_caught: (2, 5),
+        off_route_found: (4, 4),
+        uncatchable: vec![],
+    });
+    let doc = Html::parse_document(&render(&audit));
+    let claim: String = doc.select(&sel("#claim")).next().unwrap().text().collect();
+    for part in ["93% precise", "76% found", "7 of 10", "2 of 5", "4 of 4"] {
+        assert!(claim.contains(part), "{part} missing: {claim}");
+    }
 }

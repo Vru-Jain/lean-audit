@@ -276,7 +276,18 @@ impl<'a> View<'a> {
         html! {
             section #claim data-source="computed" aria-labelledby="title" {
                 h1 #title { (name) ": what the Lean code claims" }
-                p.lede { "Lean has checked every proof; whether the statements say what is intended is for a person to check." }
+                @match self.sorried() {
+                    0 => p.lede { "Lean has checked every proof; whether the statements say what is intended is for a person to check." },
+                    n => p.lede {
+                        "Lean accepted the code, but "
+                        @match (n, a.project.roots.len()) {
+                            (1, 1) => "its main theorem rests",
+                            (1, t) => (format!("1 of its {t} main theorems rests")),
+                            (n, t) => (format!("{n} of its {t} main theorems rest")),
+                        }
+                        " on sorry, a proof left unfinished."
+                    },
+                }
                 @for r in a.project.roots.iter().take(MAIN_SHOWN) {
                     @if let Some(d) = self.rec.get(r.as_str()) {
                         div.main-thm {
@@ -296,8 +307,24 @@ impl<'a> View<'a> {
                     }
                 }
                 (self.steps())
+                @if let Some(b) = &a.bench {
+                    p.bench {
+                        "Scored against an answer key: claims matched "
+                        span.term data-note="Precise: of the matches made here, the share the key also makes. Found: of the key's matches, the share made here." {
+                            (format!("{:.0}% precise, {:.0}% found", b.align_precision * 100.0, b.align_recall * 100.0))
+                        }
+                        "; differences caught " (b.differences_caught.0) " of " (b.differences_caught.1)
+                        "; routes " (b.routes_caught.0) " of " (b.routes_caught.1)
+                        "; off the main route " (b.off_route_found.0) " of " (b.off_route_found.1) "."
+                    }
+                }
             }
         }
+    }
+
+    /// Main theorems whose axioms include `sorryAx`: Lean accepted them, but their proofs are unfinished.
+    fn sorried(&self) -> usize {
+        self.a.axioms.values().filter(|ax| ax.iter().any(|x| x == "sorryAx")).count()
     }
 
     /// What "verified" means here, as four linked steps with their real results.
@@ -334,7 +361,16 @@ impl<'a> View<'a> {
             ),
         };
         let steps = [
-            ("#map", "ok", "Lean checked every proof", format!("{} declarations", thousands(checked)), None),
+            match self.sorried() {
+                0 => ("#map", "ok", "Lean checked every proof", format!("{} declarations", thousands(checked)), None),
+                n => (
+                    "#map",
+                    "bad",
+                    "Lean checked every proof",
+                    format!("sorry in {n} main theorem{}", if n == 1 { "" } else { "s" }),
+                    None,
+                ),
+            },
             (
                 "#axioms",
                 if nonstd.is_empty() { "ok" } else { "bad" },
