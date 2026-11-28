@@ -32,6 +32,35 @@ struct Item {
     catchable: bool,
     #[serde(default = "route_check")]
     check: String,
+    /// For a route item: the flags that catch it, any one being enough.
+    #[serde(default)]
+    expect: Vec<Expect>,
+}
+
+/// A route flag the item must produce: of kind `flag`, on statement `at`, naming statement `other`.
+#[derive(Deserialize)]
+struct Expect {
+    flag: String,
+    at: String,
+    other: String,
+}
+
+impl Expect {
+    fn found(&self, flags: &[Flag]) -> Result<bool> {
+        let kind = match self.flag.as_str() {
+            "cited_unused" => FlagKind::RouteCitedUnused,
+            "used_uncited" => FlagKind::RouteUsedUncited,
+            other => bail!("unknown expected flag {other:?} in answer key"),
+        };
+        Ok(flags.iter().any(|f| {
+            f.kind == kind && f.statement.as_deref() == Some(self.at.as_str()) && names(&f.detail, &self.other)
+        }))
+    }
+}
+
+/// `text` names `label` as a whole label: "Lemma A.1" is not named by "Lemma A.12".
+fn names(text: &str, label: &str) -> bool {
+    text.match_indices(label).any(|(i, _)| !text[i + label.len()..].starts_with(|c: char| c.is_ascii_alphanumeric()))
 }
 
 fn route_check() -> String {
@@ -88,7 +117,18 @@ pub fn score(audit: &Audit, key: &Path) -> Result<BenchScores> {
         }
         m
     });
+    if let Some(i) = key.route.iter().find(|i| i.catchable && i.expect.is_empty()) {
+        bail!("route item {} is catchable but names no expected flag", i.id);
+    }
     let caught = |item: &Item| -> Result<bool> {
+        for e in &item.expect {
+            if e.found(&audit.flags)? {
+                return Ok(true);
+            }
+        }
+        if !item.expect.is_empty() {
+            return Ok(false);
+        }
         let ks = kinds(&item.check)?;
         Ok(audit.flags.iter().filter(|f| ks.contains(&f.kind)).any(|f| {
             item.statements.is_empty()

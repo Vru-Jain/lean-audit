@@ -493,42 +493,64 @@ statements = []
 catchable = false
 check = "none"
 
-# Routes of proof
+# Routes of proof. A route item is caught by any one of its `expect` flags: that kind, on statement `at`,
+# naming statement `other`. Clause-level notes (R06, R07) and R10, which is no citation mismatch, are not catchable.
 [[route]]
 id = "R01"
 text = "In K.5, K.6 and N.4 some printed references are to definitions or enter as standing hypotheses."
 statements = ["Proposition K.5", "Theorem K.6", "Proposition N.4"]
 catchable = true
+expect = [
+  { flag = "cited_unused", at = "Proposition K.5", other = "Definition J.1" },
+  { flag = "cited_unused", at = "Proposition K.5", other = "Definition K.1" },
+  { flag = "cited_unused", at = "Proposition K.5", other = "Theorem J.4" },
+  { flag = "cited_unused", at = "Proposition N.4", other = "Definition J.1" },
+]
 [[route]]
 id = "R02"
 text = "K.3, M.3 and N.5 use the general forms for families complete for grid sums; E.2 and the permanent statements are instances."
 statements = ["Lemma K.3", "Theorem M.3", "Theorem N.5"]
 catchable = true
+expect = [
+  { flag = "cited_unused", at = "Lemma K.3", other = "Corollary E.2" },
+  { flag = "cited_unused", at = "Theorem M.3", other = "Corollary E.2" },
+]
 [[route]]
 id = "R03"
 text = "Proposition E.10 uses the step prop_flat_lower_sum of the proof of E.5, not the proposition."
 statements = ["Proposition E.10"]
 catchable = true
+expect = [
+  { flag = "cited_unused", at = "Proposition E.10", other = "Proposition E.5" },
+]
 [[route]]
 id = "R04"
 text = "Lemma N.2 repeats the argument of Lemma M.1 on coefficients."
 statements = ["Lemma N.2"]
 catchable = true
+expect = [
+  { flag = "cited_unused", at = "Lemma N.2", other = "Lemma M.1" },
+]
 [[route]]
 id = "R05"
 text = "Theorem N.5 does not cite K.3, K.7, M.3; it uses thm_allfields_exceeds and approximate analogues."
 statements = ["Theorem N.5"]
 catchable = true
+expect = [
+  { flag = "cited_unused", at = "Theorem N.5", other = "Lemma K.3" },
+  { flag = "cited_unused", at = "Theorem N.5", other = "Theorem K.7" },
+  { flag = "cited_unused", at = "Theorem N.5", other = "Theorem M.3" },
+]
 [[route]]
 id = "R06"
 text = "Of Lemma A.2 only the pseudometric clauses are used; the power law and d <= 1 come from named parts; the tree bound is used nowhere."
 statements = ["Lemma A.2"]
-catchable = true
+catchable = false
 [[route]]
 id = "R07"
 text = "The clause of Lemma K.4 on the size is never cited and is proved again where needed."
 statements = ["Lemma K.4"]
-catchable = true
+catchable = false
 [[route]]
 id = "R08"
 text = "Part (d) of Lemma C.4 is redundant where it is used."
@@ -543,4 +565,4 @@ catchable = false
 id = "R10"
 text = "Theorem H.2 uses parts (a) and (b) of Proposition H.1 through the named theorems that also prove it."
 statements = ["Proposition H.1"]
-catchable = true
+catchable = false

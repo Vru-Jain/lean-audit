@@ -47,16 +47,20 @@ Scored against Appendix Q of the paper, which lists the Lean counterpart of each
 |---|---|
 | Statement to Lean matches (Table 3) | 93% precise, 76% of pairs found |
 | Listed differences a check targets | 7 of 10 flagged |
-| Listed proof routes a check targets | 8 of 8 flagged |
+| Listed proof routes a check targets | 4 of 5 flagged on the citation named |
 | Paper results off the main theorems' route | 4 of 4 |
 | Axioms beyond the standard three | none (as the appendix states) |
-| Flags | 0 Critical, 17 High, 292 Medium, 58 Low |
+| Flags | 0 Critical, 17 High, 265 Medium, 54 Low |
 
 The three it misses: a constant (14 against 16) that the paper states in Proposition E.10 while the Lean
 statements that differ formalize N.3 and N.4, which only refer to it; and the laws that Theorem H.2 and
 Proposition J.2 take as an argument, which are data, not a proposition. The other 37 listed differences are
 matters of formulation that only a reader can weigh: a more general or stronger Lean statement, a different
 encoding of a definition, a rounding or an index convention.
+
+Of the routes, it misses Lemma N.2 repeating the argument of Lemma M.1: the docstring of its Lean counterpart
+quotes it too loosely to match, so N.2 has no counterpart to compare. The five other listed routes are about
+clauses of a statement, or are not a citation mismatch.
 
 On a 16 GB Windows laptop: building vp-vnp one module at a time took about six and a half hours; `prepare` on
 the built project 25 minutes (cache and build checks 17, export 7); the Mathlib index about a minute at 7.5 GB

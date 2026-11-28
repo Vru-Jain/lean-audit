@@ -72,8 +72,15 @@ check = "standing_hypothesis"
 [[route]]
 id = "R1"
 text = "route"
-statements = ["Lemma A.1"]
+statements = ["Theorem 9.9"]
 catchable = true
+expect = [{ flag = "cited_unused", at = "Theorem 9.9", other = "Lemma A.1" }]
+[[route]]
+id = "R2"
+text = "a different citation of the same statement"
+statements = ["Theorem 9.9"]
+catchable = true
+expect = [{ flag = "cited_unused", at = "Theorem 9.9", other = "Lemma A.2" }]
 "#;
 
 #[test]
@@ -103,7 +110,7 @@ fn scores_against_a_small_key() {
     assert!((s.align_precision - 2.0 / 3.0).abs() < 1e-9, "{}", s.align_precision);
     assert!((s.align_recall - 2.0 / 3.0).abs() < 1e-9, "{}", s.align_recall);
     assert_eq!(s.differences_caught, (2, 2));
-    assert_eq!(s.routes_caught, (1, 1), "a route flag whose detail names the statement counts");
+    assert_eq!(s.routes_caught, (1, 2), "only a flag on the expected pair counts, not any route flag on the statement");
     assert_eq!(s.off_route_found, (0, 1), "Paper.w is not aligned to Lemma A.3 by the tool");
     assert_eq!(s.uncatchable, ["D2"]);
     std::fs::remove_file(path).ok();
