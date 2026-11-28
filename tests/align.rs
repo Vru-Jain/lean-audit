@@ -27,7 +27,7 @@ fn fx() -> &'static Fx {
             std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
         }
         let export = Path::new("tests/fixtures/slop/export.ndjson");
-        let p = load_project(dir).unwrap();
+        let p = load_project(dir, &[]).unwrap();
         let k: Vec<KDecl> = load_export(export).unwrap();
         let idx = index_theorem_types(export).unwrap();
         let lean = analyze_lean(&p, &k, &read_project_decls(&p).unwrap(), &idx, Some(&idx), "Paper.");

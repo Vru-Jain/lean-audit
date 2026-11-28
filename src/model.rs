@@ -158,6 +158,9 @@ pub struct BenchScores {
 pub struct Audit {
     pub project: ProjectInfo,
     pub decls: Vec<DeclRecord>,
+    /// File name of the paper, when one was given.
+    #[serde(default)]
+    pub paper: Option<String>,
     pub statements: Vec<Statement>,
     pub alignment: Vec<AlignRow>,
     pub flags: Vec<Flag>,

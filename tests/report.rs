@@ -181,3 +181,19 @@ fn a_route_root_without_a_statement_shows_its_name_once() {
     let s = doc.select(&sel("#route summary")).next().unwrap();
     assert_eq!(s.text().collect::<String>().matches("Slop.thm_main").count(), 1, "{}", s.html());
 }
+
+mod common;
+
+#[test]
+fn without_a_paper_the_report_says_so() {
+    let audit = analyze(&AnalyzeArgs {
+        dir: common::plain_dir(),
+        export: Some("tests/fixtures/plain/export.ndjson".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    let doc = Html::parse_document(&render(&audit));
+    let map: String = doc.select(&sel("#paper-map")).next().unwrap().text().collect();
+    assert!(map.contains("No paper was given"), "{map}");
+    assert_eq!(doc.select(&sel("#paper-map article.st")).count(), 0);
+}

@@ -16,6 +16,7 @@ fn audit(alignment: Vec<AlignRow>, flags: Vec<Flag>) -> Audit {
             permitted_axioms: vec![],
         },
         decls: vec![],
+        paper: None,
         statements: vec![],
         alignment,
         flags,

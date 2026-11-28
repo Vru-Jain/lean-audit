@@ -2,9 +2,9 @@
 //! `.lean` sources. Layout of `.ilean` v5 is recorded in docs/notes/toolchain.md.
 
 use crate::project::ProjectInfo;
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +66,62 @@ pub fn external_modules(p: &ProjectInfo) -> Result<HashMap<String, String>> {
         }
     }
     Ok(out)
+}
+
+/// Kernel names of the project's public theorems that no other declaration of the project uses: the results a
+/// development builds up to, used as its main theorems when nothing names them.
+pub fn top_theorems(p: &ProjectInfo) -> Result<Vec<String>> {
+    let mut decls = Vec::new();
+    let mut used = HashSet::new();
+    for ilean in ilean_files(&p.dir.join(".lake/build/lib/lean"))? {
+        let f = IleanFile::read(&ilean)?;
+        let root = f.module.split('.').next().unwrap_or_default();
+        if p.libs.iter().any(|l| l == root) {
+            decls.extend(f.decls(&p.dir, |_| true)?);
+            used.extend(f.used);
+        }
+    }
+    Ok(decls
+        .into_iter()
+        .filter(|d| {
+            is_theorem(&d.signature) && !d.kernel_name.starts_with("_private.") && !used.contains(&d.kernel_name)
+        })
+        .map(|d| d.kernel_name)
+        .collect())
+}
+
+/// Fills empty `roots` with the top theorems, and checks that named roots are declared in the built sources.
+pub fn resolve_roots(p: &mut ProjectInfo) -> Result<()> {
+    if p.roots.is_empty() {
+        p.roots = top_theorems(p)?;
+        if p.roots.is_empty() {
+            bail!(
+                "found no theorem in {} that the rest of the project leaves unused; name one with --theorem",
+                p.dir.display()
+            );
+        }
+        return Ok(());
+    }
+    let decls = read_project_decls(p)?;
+    let missing: Vec<&str> = p
+        .roots
+        .iter()
+        .filter(|r| !decls.iter().any(|d| &d.kernel_name == *r || &d.name == *r))
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() {
+        bail!(
+            "not declared in the built sources of {}: {} (is the project built, and the name fully qualified?)",
+            p.dir.display(),
+            missing.join(", ")
+        );
+    }
+    Ok(())
+}
+
+fn is_theorem(signature: &str) -> bool {
+    const MODIFIERS: [&str; 7] = ["private", "protected", "noncomputable", "nonrec", "partial", "unsafe", "public"];
+    signature.split_whitespace().find(|w| !MODIFIERS.contains(w)).is_some_and(|w| w == "theorem" || w == "lemma")
 }
 
 pub fn mathlib_doc_url(module: &str, name: &str) -> String {
@@ -137,6 +193,9 @@ struct IleanJson {
 #[derive(Deserialize)]
 struct RefInfo {
     definition: Option<Vec<serde_json::Value>>,
+    /// Each usage ends with the name of the declaration it occurs in.
+    #[serde(default)]
+    usages: Vec<Vec<serde_json::Value>>,
 }
 
 #[derive(Deserialize)]
@@ -158,6 +217,8 @@ struct IleanFile {
     defined: Vec<(String, u32)>,
     /// Constants used here but defined elsewhere: (name, defining module).
     external: Vec<(String, String)>,
+    /// Constants a declaration of this module uses, other than inside their own definition.
+    used: HashSet<String>,
 }
 
 impl IleanFile {
@@ -167,8 +228,12 @@ impl IleanFile {
         let full = j.decls.iter().filter(|(_, r)| r.len() >= 4).map(|(n, r)| (n.clone(), (r[0], r[2]))).collect();
         let mut defined = Vec::new();
         let mut external = Vec::new();
+        let mut used = HashSet::new();
         for (key, info) in &j.references {
             let Ok(RefKey { c: Some(c) }) = serde_json::from_str::<RefKey>(key) else { continue };
+            if info.usages.iter().any(|u| u.get(4).and_then(|v| v.as_str()).is_some_and(|by| by != c.n)) {
+                used.insert(c.n.clone());
+            }
             let Some(def) = &info.definition else {
                 if c.m != j.module {
                     external.push((c.n, c.m));
@@ -182,7 +247,7 @@ impl IleanFile {
             }
         }
         defined.sort_by_key(|(_, l)| *l);
-        Ok(IleanFile { module: j.module, full, defined, external })
+        Ok(IleanFile { module: j.module, full, defined, external, used })
     }
 
     fn decls(&self, src_root: &Path, keep: impl Fn(&str) -> bool) -> Result<Vec<SrcDecl>> {

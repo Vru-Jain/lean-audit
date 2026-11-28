@@ -1,7 +1,7 @@
 # lean-audit
 
-Audits a compiled Lean 4 development against the paper it formalizes, and writes one self-contained HTML
-report for the mathematicians who have to check it. No LLM is involved: every line of the report is either
+Audits a compiled Lean 4 development, against the paper it formalizes when there is one, and writes one
+self-contained HTML report for the mathematicians who have to check it. No LLM is involved: every line of the report is either
 quoted from the paper or the Lean sources, with its source labelled, or computed from Lean's kernel export.
 
 Built for AI-written proofs that compile but that no person has read, such as Anthropic's VP ≠ VNP
@@ -76,20 +76,31 @@ To audit a project you also need [elan](https://github.com/leanprover/elan) (on 
 ## Use
 
 ```
-lean-audit run <project-dir> --paper <paper.pdf> [--mathlib-index] [--lean-threads N] [--answer-key key.toml]
+lean-audit run <project-dir> [--paper <paper.pdf>] [--theorem <name>]... [--mathlib-index] [--lean-threads N]
 ```
+
+Any Lean 4 project built with Lake works: `lakefile.toml` or `lakefile.lean`, with or without Mathlib.
+
+- **Main theorems.** The audit follows everything back from the project's main theorems. They come from
+  `--theorem` (repeatable), else from a Comparator `comparator.json`, else they are the project's public
+  theorems that nothing else in it uses.
+- **Paper.** Optional. Without one the report covers the Lean side: what the main theorems assume, the
+  definitions their statements rest on, how they are proved, and the warning signs. With one, each numbered
+  statement is matched to its Lean declaration through the paper's headers and `**Paper: Lemma lem:x.**`
+  docstring tags.
 
 or step by step:
 
 ```
-lean-audit prepare <project-dir> [--mathlib-index] [--lean-threads N]
-lean-audit analyze <project-dir> --paper <paper.pdf> [--library-index <idx>] [--answer-key key.toml] [--recheck]
+lean-audit prepare <project-dir> [--theorem <name>]... [--mathlib-index] [--lean-threads N]
+lean-audit analyze <project-dir> [--theorem <name>]... [--paper <paper.pdf>] [--library-index <idx>] [--recheck]
 lean-audit report <project-dir>/.lake/lean-audit/audit.json -o report.html
 ```
 
-- `prepare` runs `lake exe cache get`, `lake build`, builds a `lean4export` matched to the project's
-  toolchain, and exports the main theorems and every Paper-tagged declaration. The project needs a
-  `lakefile.toml` and a Comparator `comparator.json`.
+- `prepare` runs `lake exe cache get` (when the project uses Mathlib), `lake build`, builds a
+  `lean4export` matched to the project's toolchain, and exports the main theorems and every Paper-tagged
+  declaration. Pass the same `--theorem` names to `prepare` and `analyze`.
+- `--answer-key` scores the audit against a paper-to-Lean table (TOML); see `tests/fixtures/vpvnp`.
 - `--mathlib-index` also hashes the type of every Mathlib theorem once per Mathlib revision, for duplicate
   detection, with a small Lean program (`src/lean/TypeHash.lean`) built for the project's toolchain. It
   needs about 8 GB of free memory for about a minute.

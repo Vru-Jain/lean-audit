@@ -445,7 +445,8 @@ impl<'a> View<'a> {
         html! {
             section #paper-map data-source="computed" aria-labelledby="pm" {
                 h2 #pm { "Paper map" }
-                @if sections.is_empty() { p.none { "No numbered statements were found in the paper." } }
+                @if self.a.paper.is_none() { p.none { "No paper was given; this audit covers the Lean side only." } }
+                @else if sections.is_empty() { p.none { "No numbered statements were found in the paper." } }
                 div.map {
                     nav.rail aria-label="Paper sections" {
                         ol { @for (k, _) in &sections { li { a href=(format!("#sec-{k}")) { (k) } } } }

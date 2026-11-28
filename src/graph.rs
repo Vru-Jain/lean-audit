@@ -214,16 +214,27 @@ pub fn analyze_lean(
         }
     }
 
-    // Contracted route graph between tagged declarations.
+    // Contracted route graph. Its nodes are the main theorems and the Paper-tagged declarations; a project with no
+    // tags has its documented theorems instead, the ones its authors chose to explain.
+    let any_tagged = s.iter().any(|d| is_tagged(&d.name));
+    let is_node = |plain: &str| {
+        p.roots.iter().any(|r| r == plain)
+            || if any_tagged {
+                is_tagged(plain)
+            } else {
+                cx.src.get(plain).is_some_and(|d| d.docstring.is_some())
+                    && cx.kdecl(plain).is_some_and(|d| d.kind == DeclKind::Theorem)
+            }
+    };
     let mut route_edges = BTreeSet::new();
-    for t in s.iter().map(|d| d.name.as_str()).filter(|n| is_tagged(n)) {
+    for t in s.iter().map(|d| d.name.as_str()).filter(|n| is_node(n)) {
         let mut seen = HashSet::new();
         let mut stack: Vec<&str> = uses.get(t).into_iter().flatten().copied().collect();
         while let Some(n) = stack.pop() {
             if !seen.insert(n) {
                 continue;
             }
-            if is_tagged(n) {
+            if is_node(n) {
                 route_edges.insert((t.to_string(), n.to_string()));
             } else {
                 stack.extend(uses.get(n).into_iter().flatten().copied());
@@ -258,13 +269,15 @@ pub fn analyze_lean(
         }
         stack.extend(next.into_iter().filter(|n| cx.is_project(n)));
     }
+    // Only a Comparator challenge module says where the statement is meant to live.
     let mut statement_modules = vec![p.challenge_module.clone()];
     statement_modules.extend(project_imports(p, &p.challenge_module).unwrap_or_default());
+    let has_statement_module = !p.challenge_module.is_empty();
     let mut trusted_lines = 0;
     for n in &surface {
         let d = cx.src[n];
         trusted_lines += d.lines.1 - d.lines.0 + 1;
-        if !statement_modules.contains(&d.module) {
+        if has_statement_module && !statement_modules.contains(&d.module) {
             flags.push(Flag::new(
                 FlagKind::TrustedDefOutsideStatement,
                 Some(n.to_string()),

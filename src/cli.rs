@@ -19,6 +19,8 @@ pub const ANSWER_KEY_APPENDIX: &str = "Q";
 #[derive(Debug, Clone, Default)]
 pub struct AnalyzeArgs {
     pub dir: PathBuf,
+    /// Main theorems named on the command line; see `load_project`.
+    pub theorems: Vec<String>,
     pub export: Option<PathBuf>,
     pub paper_pdf: Option<PathBuf>,
     pub paper_text: Option<PathBuf>,
@@ -32,7 +34,8 @@ pub fn audit_path(p: &ProjectInfo) -> PathBuf {
 }
 
 pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
-    let p = load_project(&a.dir)?;
+    let mut p = load_project(&a.dir, &a.theorems)?;
+    crate::source::resolve_roots(&mut p)?;
     let mut res: Vec<StageResource> = std::fs::read_to_string(p.dir.join(".lake/lean-audit/prepare-resources.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -49,17 +52,26 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
     let lean = timed("graph", &mut res, || {
         analyze_lean(&p, &k, &src, &project_idx, library_idx.as_ref(), DEFAULT_PAPER_NAMESPACE)
     });
-    let statements = timed("paper", &mut res, || {
-        read_pages(a.paper_pdf.as_deref(), a.paper_text.as_deref())
-            .map(|pages| parse_statements(&pages, ANSWER_KEY_APPENDIX))
-    })?;
-    let (alignment, paper_flags) = timed("align", &mut res, || {
-        let (rows, mut flags) = align(&statements, &lean.records);
-        let lits: HashMap<String, BTreeSet<u64>> =
-            k.iter().map(|d| (d.name.clone(), d.type_nat_lits.clone())).collect();
-        flags.extend(paper_checks(&statements, &rows, &lean.records, &lean.route_edges, &lits));
-        (rows, flags)
-    });
+    // Without a paper the audit covers the Lean side only.
+    let paper = a.paper_pdf.as_deref().or(a.paper_text.as_deref());
+    let statements = match paper {
+        Some(_) => timed("paper", &mut res, || {
+            read_pages(a.paper_pdf.as_deref(), a.paper_text.as_deref())
+                .map(|pages| parse_statements(&pages, ANSWER_KEY_APPENDIX))
+        })?,
+        None => Vec::new(),
+    };
+    let (alignment, paper_flags) = if paper.is_none() {
+        (Vec::new(), Vec::new())
+    } else {
+        timed("align", &mut res, || {
+            let (rows, mut flags) = align(&statements, &lean.records);
+            let lits: HashMap<String, BTreeSet<u64>> =
+                k.iter().map(|d| (d.name.clone(), d.type_nat_lits.clone())).collect();
+            flags.extend(paper_checks(&statements, &rows, &lean.records, &lean.route_edges, &lits));
+            (rows, flags)
+        })
+    };
     let library = timed("library", &mut res, || library_docs(&p, &lean.records, &lean.trusted_surface))?;
 
     let mut flags = lean.flags;
@@ -68,6 +80,7 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
     flags.sort_by(|a, b| (a.severity, a.kind, &a.statement, &a.decl).cmp(&(b.severity, b.kind, &b.statement, &b.decl)));
     let mut audit = Audit {
         project: p.clone(),
+        paper: paper.and_then(|f| f.file_name()).map(|f| f.to_string_lossy().into_owned()),
         decls: lean.records,
         statements,
         alignment,
@@ -132,11 +145,14 @@ pub fn summary(a: &Audit) -> String {
     }
     let mut out = String::new();
     out.push_str(&format!(
-        "{} declarations, {} paper statements, {} aligned, trusted surface {} declarations ({} lines)\n",
+        "{} declarations, {} paper statements, {} aligned, trusted surface {} ({} lines)\n",
         a.decls.len(),
         a.statements.len(),
         a.alignment.len(),
-        a.trusted_surface.len(),
+        match a.trusted_surface.len() {
+            1 => "1 declaration".to_string(),
+            n => format!("{n} declarations"),
+        },
         a.trusted_lines
     ));
     for (s, n) in by_sev {

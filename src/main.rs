@@ -35,7 +35,11 @@ enum Cmd {
     /// Build the project and write its kernel export (needs elan).
     Prepare {
         dir: PathBuf,
-        /// Also export and index all of Mathlib for duplicate detection (cached per Mathlib revision).
+        /// A main theorem to audit (repeatable). Default: the Comparator file's, else every public theorem no other
+        /// declaration of the project uses.
+        #[arg(long = "theorem", value_name = "NAME")]
+        theorems: Vec<String>,
+        /// Also hash every Mathlib theorem's type for duplicate detection (cached per Mathlib revision).
         #[arg(long)]
         mathlib_index: bool,
         /// Cap Lean's threads and Lake's parallel modules (each Lean process importing Mathlib needs several GB).
@@ -45,6 +49,10 @@ enum Cmd {
     /// Analyze a prepared project and write .lake/lean-audit/audit.json.
     Analyze {
         dir: PathBuf,
+        /// A main theorem to audit (repeatable). Default: the Comparator file's, else every public theorem no other
+        /// declaration of the project uses.
+        #[arg(long = "theorem", value_name = "NAME")]
+        theorems: Vec<String>,
         #[command(flatten)]
         paper: PaperArgs,
         /// Use this export instead of the one prepare wrote.
@@ -63,10 +71,16 @@ enum Cmd {
     /// prepare, analyze, then write .lake/lean-audit/report.html.
     Run {
         dir: PathBuf,
+        /// A main theorem to audit (repeatable). Default: the Comparator file's, else every public theorem no other
+        /// declaration of the project uses.
+        #[arg(long = "theorem", value_name = "NAME")]
+        theorems: Vec<String>,
         #[command(flatten)]
         paper: PaperArgs,
+        /// Also hash every Mathlib theorem's type for duplicate detection (cached per Mathlib revision).
         #[arg(long)]
         mathlib_index: bool,
+        /// Cap Lean's threads and Lake's parallel modules (each Lean process importing Mathlib needs several GB).
         #[arg(long)]
         lean_threads: Option<usize>,
     },
@@ -74,16 +88,17 @@ enum Cmd {
 
 fn main() -> Result<()> {
     match Cli::parse().cmd {
-        Cmd::Prepare { dir, mathlib_index, lean_threads } => {
-            let out = prepare(&load_project(&dir)?, mathlib_index, lean_threads)?;
+        Cmd::Prepare { dir, theorems, mathlib_index, lean_threads } => {
+            let out = prepare(&load_project(&dir, &theorems)?, mathlib_index, lean_threads)?;
             println!("export: {}", out.project_export.display());
             if let Some(i) = out.library_index {
                 println!("library index: {}", i.display());
             }
         }
-        Cmd::Analyze { dir, paper, export, library_index } => {
+        Cmd::Analyze { dir, theorems, paper, export, library_index } => {
             let a = analyze(&AnalyzeArgs {
                 dir,
+                theorems,
                 export,
                 paper_pdf: paper.paper,
                 paper_text: paper.paper_text,
@@ -98,10 +113,11 @@ fn main() -> Result<()> {
             std::fs::write(&out, render(&a))?;
             println!("report: {}", out.display());
         }
-        Cmd::Run { dir, paper, mathlib_index, lean_threads } => {
-            let out = prepare(&load_project(&dir)?, mathlib_index, lean_threads)?;
+        Cmd::Run { dir, theorems, paper, mathlib_index, lean_threads } => {
+            let out = prepare(&load_project(&dir, &theorems)?, mathlib_index, lean_threads)?;
             let a = analyze(&AnalyzeArgs {
                 dir,
+                theorems,
                 export: Some(out.project_export),
                 paper_pdf: paper.paper,
                 paper_text: paper.paper_text,

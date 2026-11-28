@@ -51,19 +51,31 @@ fn awkward_paths_stay_one_argument() {
 fn over_long_command_lines_are_refused() {
     let names: Vec<String> = (0..2000).map(|i| format!("Paper.name_{i:08}xxxx")).collect();
     let err = export_command(Path::new("lean4export"), &["Solution".into()], &names).unwrap_err();
-    assert!(err.to_string().contains("too long"), "{err}");
+    assert!(err.to_string().contains("too long") && err.to_string().contains("--theorem"), "{err}");
 }
 
 #[test]
-fn export_modules_skip_the_challenge_and_missing_roots() {
-    let p = load_project(Path::new("fixtures/slop")).unwrap();
-    // The fixture's challenge and solution are the same module, so it stays.
-    assert_eq!(export_modules(&p), ["Slop"]);
+fn export_modules_are_those_defining_the_names() {
+    let decls = [
+        src("Solution.main", "Solution.main", None),
+        src("Paper.tele", "_private.Paper.Identity.0.Paper.tele", None),
+        src("Paper.other", "Paper.other", None),
+    ];
+    let mut decls = decls.to_vec();
+    decls[0].module = "Solution".into();
+    let mut challenge = decls[0].clone();
+    challenge.module = "Challenge".into();
+    decls.push(challenge);
+    let mut p = load_project(Path::new("fixtures/slop"), &[]).unwrap();
+    (p.challenge_module, p.solution_module) = ("Challenge".into(), "Solution".into());
+    let names = ["Solution.main".to_string(), "_private.Paper.Identity.0.Paper.tele".to_string()];
+    // A separate Comparator challenge restates the solution's theorems under the same names; importing both clashes.
+    assert_eq!(export_modules(&p, &decls, &names), ["Solution", "Paper.Identity"]);
 }
 
 #[test]
 fn lean_threads_cap_the_build() {
-    let p = load_project(Path::new("fixtures/slop")).unwrap();
+    let p = load_project(Path::new("fixtures/slop"), &[]).unwrap();
     let c = lean_audit::prepare::lake_command(&p, &["build"], Some(1));
     let env: Vec<_> = c.get_envs().map(|(k, v)| (k.to_os_string(), v.map(|v| v.to_os_string()))).collect();
     assert!(env.contains(&("LEAN_NUM_THREADS".into(), Some("1".into()))), "{env:?}");
@@ -74,7 +86,7 @@ fn lean_threads_cap_the_build() {
 #[test]
 #[ignore = "needs elan and a built fixtures/slop"]
 fn type_hasher_agrees_with_the_export_index() {
-    let p = load_project(Path::new("fixtures/slop")).unwrap();
+    let p = load_project(Path::new("fixtures/slop"), &[]).unwrap();
     let tool = build_type_hasher(&p.toolchain).unwrap();
     let out = std::env::temp_dir().join("lean-audit-slop-typehash.idx");
     let ok = type_hash_command(&tool, &out, &["Slop".into()]).current_dir(&p.dir).status().unwrap().success();

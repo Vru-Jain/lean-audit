@@ -47,6 +47,7 @@ fn audit_round_trips_through_json() {
             permitted_axioms: vec!["propext".into()],
         },
         decls: vec![],
+        paper: None,
         statements: vec![],
         alignment: vec![],
         flags: vec![Flag::new(FlagKind::DeadCode, Some("L.x".into()), None, "unreachable".into())],

@@ -6,7 +6,7 @@ use crate::graph::{paper_tag, DEFAULT_PAPER_NAMESPACE};
 use crate::hashidx::{index_theorem_types, write_index};
 use crate::project::ProjectInfo;
 use crate::resources::{timed, StageResource};
-use crate::source::{read_project_decls, SrcDecl};
+use crate::source::{read_project_decls, resolve_roots, SrcDecl};
 use anyhow::{bail, Context, Result};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -44,7 +44,7 @@ pub fn export_command(lean4export: &Path, modules: &[String], names: &[String]) 
         + modules.iter().chain(names).map(|s| s.len() + 1).sum::<usize>();
     if len > MAX_COMMAND_LINE {
         bail!(
-            "export command line too long ({len} characters, limit {MAX_COMMAND_LINE}) for {} declaration names",
+            "export command line too long ({len} characters, limit {MAX_COMMAND_LINE}) for {} declaration names;              name the main theorems with --theorem",
             names.len()
         );
     }
@@ -56,14 +56,18 @@ pub fn export_command(lean4export: &Path, modules: &[String], names: &[String]) 
     Ok(c)
 }
 
-/// The solution module and every library root that exists as a file, without the challenge module when it
-/// is separate (it restates the solution's theorems under the same names).
-pub fn export_modules(p: &ProjectInfo) -> Vec<String> {
-    let mut out = vec![p.solution_module.clone()];
-    for lib in &p.libs {
-        let separate_challenge = *lib == p.challenge_module && p.challenge_module != p.solution_module;
-        if !separate_challenge && p.dir.join(format!("{lib}.lean")).exists() && !out.contains(lib) {
-            out.push(lib.clone());
+/// The modules that define the exported names, so the export sees them whatever the library layout (vp-vnp's
+/// `Nc` library has no root file). A separate Comparator challenge module is left out: it restates the
+/// solution's theorems under the same names, and importing both clashes.
+pub fn export_modules(p: &ProjectInfo, decls: &[SrcDecl], names: &[String]) -> Vec<String> {
+    let separate_challenge =
+        |m: &str| !p.challenge_module.is_empty() && m == p.challenge_module && m != p.solution_module;
+    let mut out: Vec<String> = Vec::new();
+    for n in names {
+        for d in decls.iter().filter(|d| &d.kernel_name == n && !separate_challenge(&d.module)) {
+            if !out.contains(&d.module) {
+                out.push(d.module.clone());
+            }
         }
     }
     out
@@ -182,13 +186,17 @@ pub fn prepare(p: &ProjectInfo, mathlib_index: bool, lean_threads: Option<usize>
     timed("build", &mut res, || run(lake_command(p, &["build"], lean_threads), "lake build"))?;
     let tool = timed("lean4export", &mut res, || build_lean4export(&p.toolchain))?;
 
-    let names = export_names(&p.roots, &read_project_decls(p)?);
+    let mut p = p.clone();
+    resolve_roots(&mut p)?;
+    let p = &p;
+    let decls = read_project_decls(p)?;
+    let names = export_names(&p.roots, &decls);
     let out_dir = p.dir.join(".lake/lean-audit");
     std::fs::create_dir_all(&out_dir)?;
     let project_export = out_dir.join("project.ndjson");
     let project_index = out_dir.join("project.idx");
     timed("export", &mut res, || {
-        export_to(export_command(&tool, &export_modules(p), &names)?, &p.dir, &project_export)
+        export_to(export_command(&tool, &export_modules(p, &decls, &names), &names)?, &p.dir, &project_export)
     })?;
     timed("project-index", &mut res, || write_index(&index_theorem_types(&project_export)?, &project_index))?;
 

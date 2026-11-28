@@ -37,7 +37,7 @@ fn analysis() -> &'static LeanAnalysis {
             std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
         }
         let export = Path::new("tests/fixtures/slop/export.ndjson");
-        let p = load_project(dir).unwrap();
+        let p = load_project(dir, &[]).unwrap();
         let k = load_export(export).unwrap();
         let s = read_project_decls(&p).unwrap();
         let idx = index_theorem_types(export).unwrap();
@@ -137,7 +137,7 @@ fn trusted_surface_records_carry_full_source() {
 fn unnamed_and_underscored_binders_are_not_unused_hypotheses() {
     let dir = Path::new("fixtures/slop");
     let export = Path::new("tests/fixtures/slop/export.ndjson");
-    let p = load_project(dir).unwrap();
+    let p = load_project(dir, &[]).unwrap();
     let mut k = load_export(export).unwrap();
     let d = k.iter_mut().find(|d| d.name == "Slop.unusedHyp").unwrap();
     for name in ["inst._@.Slop.12._hygCtx._hyg.3", "_hX"] {
@@ -148,4 +148,36 @@ fn unnamed_and_underscored_binders_are_not_unused_hypotheses() {
     let f =
         a.flags.iter().find(|f| f.kind == FlagKind::UnusedHypothesis && f.decl.as_deref() == Some("Slop.unusedHyp"));
     assert_eq!(f.unwrap().detail, "unused: h");
+}
+
+/// The plain fixture: a lakefile.lean, no Comparator file, no paper and no Paper tags.
+fn plain() -> LeanAnalysis {
+    let dir = Path::new("fixtures/plain");
+    for f in ["Plain.ilean", "Plain/Basic.ilean", "Plain/Main.ilean"] {
+        let built = dir.join(".lake/build/lib/lean").join(f);
+        if !built.exists() {
+            std::fs::create_dir_all(built.parent().unwrap()).unwrap();
+            std::fs::copy(Path::new("tests/fixtures/plain").join(f), &built).unwrap();
+        }
+    }
+    let export = Path::new("tests/fixtures/plain/export.ndjson");
+    let mut p = load_project(dir, &[]).unwrap();
+    lean_audit::source::resolve_roots(&mut p).unwrap();
+    let idx = index_theorem_types(export).unwrap();
+    analyze_lean(&p, &load_export(export).unwrap(), &read_project_decls(&p).unwrap(), &idx, None, "Paper.")
+}
+
+#[test]
+fn without_paper_tags_the_route_runs_through_documented_theorems() {
+    let a = plain();
+    // Plain.main uses double_le (documented) and step (undocumented, so the route passes through it).
+    assert!(a.route_edges.contains(&("Plain.main".into(), "Plain.double_le".into())), "{:?}", a.route_edges);
+    assert!(!a.route_edges.iter().any(|(_, b)| b == "Plain.step"));
+}
+
+#[test]
+fn without_a_statement_module_no_definition_is_outside_it() {
+    let a = plain();
+    assert_eq!(a.trusted_surface, ["Plain.double"]);
+    assert!(a.flags.iter().all(|f| f.kind != FlagKind::TrustedDefOutsideStatement), "{:?}", a.flags);
 }

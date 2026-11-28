@@ -1,6 +1,7 @@
 use lean_audit::project::load_project;
 use lean_audit::source::{
-    mathlib_doc_url, module_header, normalize_decl_name, project_imports, read_project_decls, SrcDecl,
+    mathlib_doc_url, module_header, normalize_decl_name, project_imports, read_project_decls, resolve_roots,
+    top_theorems, SrcDecl,
 };
 use std::path::Path;
 
@@ -12,7 +13,7 @@ fn fixture() -> lean_audit::project::ProjectInfo {
         std::fs::create_dir_all(built.parent().unwrap()).unwrap();
         std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
     }
-    load_project(dir).unwrap()
+    load_project(dir, &[]).unwrap()
 }
 
 fn decl<'a>(ds: &'a [SrcDecl], name: &str) -> &'a SrcDecl {
@@ -92,4 +93,21 @@ fn external_constants_carry_their_modules() {
     let m = lean_audit::source::external_modules(&fixture()).unwrap();
     assert_eq!(m.get("Nat.add_comm").map(String::as_str), Some("Init.Data.Nat.Basic"));
     assert!(!m.contains_key("Slop.lem_base"), "project names are not external");
+}
+
+#[test]
+fn top_theorems_are_those_no_other_declaration_uses() {
+    assert_eq!(top_theorems(&fixture()).unwrap(), ["Slop.lem_quote", "Slop.deadLemma", "Slop.thm_main"]);
+}
+
+#[test]
+fn roots_default_to_the_top_theorems_and_named_ones_must_exist() {
+    let mut p = fixture();
+    p.roots.clear();
+    resolve_roots(&mut p).unwrap();
+    assert_eq!(p.roots, ["Slop.lem_quote", "Slop.deadLemma", "Slop.thm_main"]);
+    let mut p = fixture();
+    p.roots = vec!["Slop.thm_main".into(), "Slop.nope".into()];
+    let e = resolve_roots(&mut p).unwrap_err().to_string();
+    assert!(e.contains("Slop.nope") && !e.contains("Slop.thm_main"), "{e}");
 }

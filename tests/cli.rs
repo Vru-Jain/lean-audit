@@ -60,3 +60,20 @@ fn report_renders_an_audit_file() {
     assert!(html.starts_with("<!DOCTYPE html>") && html.contains("slop: Lean audit"));
     std::fs::remove_file(out).ok();
 }
+
+mod common;
+
+#[test]
+fn analyze_works_without_a_comparator_file_or_a_paper() {
+    let dir = common::plain_dir();
+    let out = Command::new(env!("CARGO_BIN_EXE_lean-audit"))
+        .args(["analyze", "fixtures/plain", "--export", "tests/fixtures/plain/export.ndjson"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let audit: Audit =
+        serde_json::from_str(&std::fs::read_to_string(dir.join(".lake/lean-audit/audit.json")).unwrap()).unwrap();
+    assert_eq!(audit.project.roots, ["Plain.double_eq", "Plain.main", "Plain.side"]);
+    assert!(audit.paper.is_none() && audit.statements.is_empty() && audit.alignment.is_empty());
+    assert!(audit.flags.iter().all(|f| f.statement.is_none()), "{:?}", audit.flags);
+}
