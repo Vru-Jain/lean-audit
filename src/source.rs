@@ -173,7 +173,54 @@ fn read_source(root: &Path, module: &str) -> Result<String> {
     std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
 }
 
+/// The statement's own module and every project module it imports, directly or through others. Empty without a
+/// Comparator challenge module.
+pub fn statement_modules(p: &ProjectInfo) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if p.challenge_module.is_empty() {
+        return out;
+    }
+    out.push(p.challenge_module.clone());
+    let mut i = 0;
+    while i < out.len() {
+        for m in project_imports(p, &out[i]).unwrap_or_default() {
+            if !out.contains(&m) {
+                out.push(m);
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Library modules with a source file but no `.ilean`, so Lean never checked them: no built module imports them, or
+/// their library is not a default target.
+// shortcut: assumes each library's sources sit at the project root (Lake's default srcDir); read srcDir from the
+// lakefile if a project moves them.
+pub fn unbuilt_modules(p: &ProjectInfo) -> Result<Vec<String>> {
+    let built = p.dir.join(".lake/build/lib/lean");
+    let mut out = Vec::new();
+    for lib in &p.libs {
+        let mut files: Vec<PathBuf> = vec![p.dir.join(format!("{lib}.lean"))];
+        if p.dir.join(lib).is_dir() {
+            files.extend(files_with_extension(&p.dir.join(lib), "lean")?);
+        }
+        for f in files.iter().filter(|f| f.is_file()) {
+            let rel = f.strip_prefix(&p.dir)?.with_extension("");
+            if !built.join(rel.with_extension("ilean")).exists() {
+                out.push(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("."));
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
 fn ilean_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    files_with_extension(dir, "ilean")
+}
+
+fn files_with_extension(dir: &Path, ext: &str) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -182,7 +229,7 @@ fn ilean_files(dir: &Path) -> Result<Vec<PathBuf>> {
             let path = e?.path();
             if path.is_dir() {
                 stack.push(path);
-            } else if path.extension().is_some_and(|x| x == "ilean") {
+            } else if path.extension().is_some_and(|x| x == ext) {
                 out.push(path);
             }
         }

@@ -1,7 +1,7 @@
 use lean_audit::project::load_project;
 use lean_audit::source::{
     mathlib_doc_url, module_header, normalize_decl_name, project_imports, read_project_decls, resolve_roots,
-    top_theorems, SrcDecl,
+    statement_modules, top_theorems, unbuilt_modules, SrcDecl,
 };
 use std::path::Path;
 
@@ -146,4 +146,30 @@ fn same_named_private_theorems_keep_their_kernel_names() {
     decl(&ds, "_private.Plain.Shapes.0.Plain.aux");
     // A private name that is unique keeps its plain name.
     decl(&ds, "Plain.unusedHelper");
+}
+
+#[test]
+fn statement_modules_follow_imports_all_the_way_down() {
+    let dir = std::env::temp_dir().join("lean-audit-statement-modules");
+    std::fs::create_dir_all(dir.join("Lib")).unwrap();
+    std::fs::write(dir.join("Challenge.lean"), "import Lib.A\n").unwrap();
+    std::fs::write(dir.join("Lib/A.lean"), "import Lib.B\nimport Mathlib.Data.Nat\n").unwrap();
+    std::fs::write(dir.join("Lib/B.lean"), "def b := 1\n").unwrap();
+    let p = lean_audit::project::ProjectInfo {
+        dir,
+        toolchain: String::new(),
+        libs: vec!["Lib".into()],
+        challenge_module: "Challenge".into(),
+        solution_module: String::new(),
+        roots: vec![],
+        permitted_axioms: vec![],
+    };
+    assert_eq!(statement_modules(&p), ["Challenge", "Lib.A", "Lib.B"]);
+}
+
+#[test]
+fn modules_lake_never_built_are_listed() {
+    let dir = common::plain_dir();
+    let p = load_project(&dir, &[]).unwrap();
+    assert_eq!(unbuilt_modules(&p).unwrap(), ["Plain.Orphan"]);
 }

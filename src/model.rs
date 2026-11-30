@@ -34,6 +34,7 @@ pub enum FlagKind {
     RouteUsedUncited,
     StandingHypothesis,
     UniverseRestricted,
+    UnbuiltModule,
     ConstantMismatch,
     LargeProof,
 }
@@ -47,7 +48,7 @@ impl FlagKind {
                 Severity::High
             }
             DeadCode | OffRoutePaper | Duplicate | UnusedHypothesis | RouteCitedUnused | RouteUsedUncited
-            | StandingHypothesis | UniverseRestricted => Severity::Medium,
+            | StandingHypothesis | UniverseRestricted | UnbuiltModule => Severity::Medium,
             ConstantMismatch | LargeProof => Severity::Low,
         }
     }

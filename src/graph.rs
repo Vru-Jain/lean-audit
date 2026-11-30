@@ -4,7 +4,7 @@
 use crate::kernel::{DeclKind, KDecl};
 use crate::model::{DeclRecord, Flag, FlagKind, PaperTag, TagRole};
 use crate::project::ProjectInfo;
-use crate::source::{normalize_decl_name, project_imports, SrcDecl};
+use crate::source::{normalize_decl_name, statement_modules, unbuilt_modules, SrcDecl};
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
@@ -325,8 +325,7 @@ pub fn analyze_lean(
         stack.extend(next.into_iter().filter(|n| cx.is_project(n)));
     }
     // Only a Comparator challenge module says where the statement is meant to live.
-    let mut statement_modules = vec![p.challenge_module.clone()];
-    statement_modules.extend(project_imports(p, &p.challenge_module).unwrap_or_default());
+    let statement_modules = statement_modules(p);
     let has_statement_module = !p.challenge_module.is_empty();
     let mut trusted_lines = 0;
     for n in &surface {
@@ -340,6 +339,11 @@ pub fn analyze_lean(
                 format!("the statement depends on this definition from {}", d.module),
             ));
         }
+    }
+
+    // Source files Lake never built: Lean did not check them, and no declaration above came from them.
+    for m in unbuilt_modules(p).unwrap_or_default() {
+        flags.push(Flag::new(FlagKind::UnbuiltModule, None, None, format!("{m}: Lake did not build this file")));
     }
 
     // Dead code.

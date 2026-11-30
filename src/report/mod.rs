@@ -92,6 +92,7 @@ pub fn flag_label(k: FlagKind) -> &'static str {
         RouteUsedUncited => "Used, not cited",
         StandingHypothesis => "Extra assumption",
         UniverseRestricted => "Lowest universe only",
+        UnbuiltModule => "Module never built",
         ConstantMismatch => "Constants differ",
         LargeProof => "Very large proof",
     }
@@ -119,6 +120,9 @@ fn flag_meaning(k: FlagKind) -> &'static str {
             "The Lean statement assumes something as a hypothesis; check that the paper assumes it too."
         }
         UniverseRestricted => "Stated only for types in the lowest universe, not for all types.",
+        UnbuiltModule => {
+            "A source file Lake did not build, so Lean never checked it; the main theorems use nothing in it."
+        }
         ConstantMismatch => "A number in the paper's statement does not appear in the Lean statement.",
         LargeProof => "A proof large enough to be hard to review by reading.",
     }

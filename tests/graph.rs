@@ -202,4 +202,12 @@ fn same_named_private_theorems_are_judged_apart() {
     );
 }
 
+#[test]
+fn a_module_lake_never_built_is_flagged() {
+    let a = plain();
+    let f = a.flags.iter().find(|f| f.kind == FlagKind::UnbuiltModule).expect("an unbuilt-module flag");
+    assert!(f.detail.contains("Plain.Orphan"), "{}", f.detail);
+    assert!(!f.detail.contains("imports"), "a default-target list can be the cause instead: {}", f.detail);
+}
+
 mod common;
