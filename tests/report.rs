@@ -312,3 +312,54 @@ fn benchmark_scores_appear_when_an_answer_key_was_given() {
         assert!(claim.contains(part), "{part} missing: {claim}");
     }
 }
+
+#[test]
+fn the_embedded_data_holds_no_angle_bracket() {
+    let mut audit = slop_audit();
+    audit.decls[0].src.docstring = Some("<!--<script> in a docstring".into());
+    let doc = Html::parse_document(&render(&audit));
+    let data = doc.select(&sel("script#data")).next().unwrap().text().collect::<String>();
+    assert!(!data.contains('<'), "a `<!--` or `<script` in the data can change how the page parses");
+    let esc = format!("{}u003c", char::from(92u8));
+    assert!(data.contains(&format!("{esc}!--{esc}script>")));
+}
+
+#[test]
+fn a_flag_on_a_declaration_reaches_every_statement_it_formalizes() {
+    let mut audit = slop_audit();
+    audit.alignment.retain(|r| r.statement != "Lemma A.6");
+    audit.alignment.push(lean_audit::model::AlignRow {
+        statement: "Lemma A.6".into(),
+        lean: vec!["Slop.thm_main".into()],
+        method: "restatement".into(),
+        score: 1.0,
+        parts: vec![],
+    });
+    audit.flags.push(lean_audit::model::Flag::new(
+        lean_audit::model::FlagKind::LargeProof,
+        Some("Slop.thm_main".into()),
+        None,
+        "a planted flag".into(),
+    ));
+    let doc = Html::parse_document(&render(&audit));
+    for s in ["Theorem A.5", "Lemma A.6"] {
+        let card = doc.select(&sel(&format!(r#"#claims [data-statement="{s}"]"#))).next().unwrap();
+        assert!(card.text().collect::<String>().contains("a planted flag"), "{s} misses the flag");
+    }
+}
+
+#[test]
+fn step_one_counts_each_declaration_once() {
+    let mut audit = slop_audit();
+    for ax in audit.axioms.values_mut() {
+        ax.retain(|x| x != "sorryAx");
+    }
+    let step1 = |a: &lean_audit::model::Audit| {
+        let doc = Html::parse_document(&render(a));
+        doc.select(&sel("#claim ol.steps > li")).next().unwrap().text().collect::<String>()
+    };
+    let before = step1(&audit);
+    let dup = audit.decls.iter().find(|d| d.kind.is_some()).unwrap().clone();
+    audit.decls.push(dup);
+    assert_eq!(step1(&audit), before, "Challenge and Solution can both record the same theorem");
+}

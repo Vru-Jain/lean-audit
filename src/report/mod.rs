@@ -168,7 +168,7 @@ struct PanelDecl<'a> {
     binders: Vec<String>,
     uses: &'a [String],
     used_by: &'a [String],
-    statement: Option<&'a str>,
+    statements: Vec<&'a str>,
     reachable: bool,
 }
 
@@ -216,7 +216,8 @@ pub fn binder_line(b: &crate::kernel::Binder) -> String {
 struct View<'a> {
     a: &'a Audit,
     rec: HashMap<&'a str, &'a DeclRecord>,
-    stmt_of: HashMap<&'a str, &'a str>,
+    /// Declaration to the statements it formalizes: one declaration can stand for a statement printed twice.
+    stmt_of: HashMap<&'a str, Vec<&'a str>>,
     /// Statement to the other statements its Lean proof uses.
     uses: HashMap<&'a str, BTreeSet<&'a str>>,
     flags_by_decl: HashMap<&'a str, Vec<&'a Flag>>,
@@ -226,16 +227,24 @@ struct View<'a> {
 
 impl<'a> View<'a> {
     fn new(a: &'a Audit) -> Self {
-        let stmt_of: HashMap<&str, &str> =
-            a.alignment.iter().flat_map(|r| r.lean.iter().map(move |l| (l.as_str(), r.statement.as_str()))).collect();
+        let mut stmt_of: HashMap<&str, Vec<&str>> = HashMap::new();
+        for r in &a.alignment {
+            for l in &r.lean {
+                stmt_of.entry(l.as_str()).or_default().push(r.statement.as_str());
+            }
+        }
         let mut flags_by_decl: HashMap<&str, Vec<&Flag>> = HashMap::new();
         let mut flags_by_stmt: HashMap<&str, Vec<&Flag>> = HashMap::new();
         for f in &a.flags {
             if let Some(d) = &f.decl {
                 flags_by_decl.entry(d).or_default().push(f);
             }
-            let st = f.statement.as_deref().or_else(|| f.decl.as_deref().and_then(|d| stmt_of.get(d).copied()));
-            if let Some(s) = st {
+            let sts: Vec<&str> = match (&f.statement, &f.decl) {
+                (Some(s), _) => vec![s.as_str()],
+                (None, Some(d)) => stmt_of.get(d.as_str()).cloned().unwrap_or_default(),
+                (None, None) => Vec::new(),
+            };
+            for s in sts {
                 flags_by_stmt.entry(s).or_default().push(f);
             }
         }
@@ -257,7 +266,8 @@ impl<'a> View<'a> {
 
     /// Where a flag points: its statement's card, or the declaration panel.
     fn flag_href(&self, f: &Flag) -> Option<String> {
-        let st = f.statement.as_deref().or_else(|| f.decl.as_deref().and_then(|d| self.stmt_of.get(d).copied()));
+        let st =
+            f.statement.as_deref().or_else(|| f.decl.as_deref().and_then(|d| self.stmt_of.get(d)?.first().copied()));
         match (st, &f.decl) {
             (Some(s), _) => Some(format!("#{}", card_id(s))),
             (None, Some(d)) => Some(format!("#decl/{d}")),
@@ -330,7 +340,14 @@ impl<'a> View<'a> {
     /// What "verified" means here, as four linked steps with their real results.
     fn steps(&self) -> Markup {
         let a = self.a;
-        let checked = a.decls.iter().filter(|d| d.kind.is_some()).count();
+        // Distinct names: a Comparator project's Challenge and Solution files can both record the main theorem.
+        let checked = a
+            .decls
+            .iter()
+            .filter(|d| d.kind.is_some())
+            .map(|d| d.src.kernel_name.as_str())
+            .collect::<BTreeSet<_>>()
+            .len();
         let nonstd: BTreeSet<&str> = a
             .axioms
             .values()
@@ -695,7 +712,7 @@ impl<'a> View<'a> {
                     binders: d.binders.iter().map(binder_line).collect(),
                     uses: &d.uses,
                     used_by: &d.used_by,
-                    statement: self.stmt_of.get(d.src.name.as_str()).copied(),
+                    statements: self.stmt_of.get(d.src.name.as_str()).cloned().unwrap_or_default(),
                     reachable: d.reachable,
                 })
                 .collect(),
@@ -717,8 +734,8 @@ impl<'a> View<'a> {
                 .map(|l| (l.name.as_str(), LibDoc { docstring: l.docstring.as_deref(), module: &l.module }))
                 .collect(),
         };
-        // `</` would end the script element early.
-        serde_json::to_string(&data).expect("serializable").replace("</", "<\\/")
+        // Any `<` can end or reshape a script element (`</script>`, `<!--<script>`); JSON reads `\u003c` as `<`.
+        serde_json::to_string(&data).expect("serializable").replace('<', r"\u003c")
     }
 }
 

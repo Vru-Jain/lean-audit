@@ -40,7 +40,9 @@
     body.replaceChildren(...[
       el("h2", {}, d.name),
       el("p", { class: "where" }, `${d.kind}, ${d.place}`, d.reachable ? "" : ", not used by the main theorems"),
-      d.statement ? el("p", {}, "Paper: ", el("a", { href: "#st-" + d.statement.replace(/ /g, "-").replace(/[()]/g, "") }, d.statement)) : "",
+      d.statements.length
+        ? el("p", {}, "Paper: ", d.statements.flatMap((s, i) => [i ? ", " : "", el("a", { href: "#st-" + s.replace(/ /g, "-").replace(/[()]/g, "") }, s)]))
+        : "",
       el("pre", { "data-source": "lean-source" }, el("code", {}, d.source || d.signature)),
       d.docstring ? el("p", { class: "doc", "data-source": "lean-docstring" }, d.docstring) : "",
       d.binders.length ? section("Binders", el("ol", { class: "binders" }, d.binders.map((b) => el("li", {}, el("code", {}, b))))) : "",
@@ -54,7 +56,11 @@
   let opener = null;
   const sync = () => {
     const m = location.hash.match(/^#decl\/(.+)$/);
-    const d = m && decls.get(decodeURIComponent(m[1]));
+    let d = null;
+    // A hand-typed or truncated link can hold a malformed escape; treat it as no declaration.
+    try {
+      d = m && decls.get(decodeURIComponent(m[1]));
+    } catch {}
     if (!d) {
       panel.hidden = true;
       return;
