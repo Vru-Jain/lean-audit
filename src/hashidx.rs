@@ -10,6 +10,10 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 
+/// Version of the hash scheme, shared with `src/lean/TypeHash.lean`. Bump it whenever either changes how a type is
+/// hashed: it is part of the cached Mathlib index's file name, so an index from another scheme is never reused.
+pub const INDEX_VERSION: u32 = 1;
+
 // shortcut: level params hash by name, so duplicates differing only in universe names are missed; upgrade by
 // normalizing params by position per declaration if the vp-vnp run shows such misses.
 

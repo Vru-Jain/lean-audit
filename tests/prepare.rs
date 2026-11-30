@@ -1,6 +1,8 @@
+use lean_audit::hashidx::INDEX_VERSION;
 use lean_audit::hashidx::{index_theorem_types, read_index};
 use lean_audit::prepare::{
-    build_type_hasher, export_command, export_modules, export_names, lean4export_tags, type_hash_command,
+    build_type_hasher, export_command, export_modules, export_names, export_to, lean4export_tags, mathlib_index_path,
+    type_hash_command,
 };
 use lean_audit::project::load_project;
 use lean_audit::source::SrcDecl;
@@ -52,6 +54,7 @@ fn over_long_command_lines_are_refused() {
     let names: Vec<String> = (0..2000).map(|i| format!("Paper.name_{i:08}xxxx")).collect();
     let err = export_command(Path::new("lean4export"), &["Solution".into()], &names).unwrap_err();
     assert!(err.to_string().contains("too long") && err.to_string().contains("--theorem"), "{err}");
+    assert!(!err.to_string().contains("  "), "no runs of spaces in the message: {err}");
 }
 
 #[test]
@@ -100,6 +103,27 @@ fn type_hasher_agrees_with_the_export_index() {
     }
     assert!(lean.contains_key("Slop.my_add_comm"));
     std::fs::remove_file(out).ok();
+}
+
+#[test]
+fn the_mathlib_index_name_carries_the_hash_version() {
+    let p = mathlib_index_path("0df444a").unwrap();
+    assert_eq!(p.file_name().unwrap().to_str().unwrap(), format!("mathlib-0df444a-v{INDEX_VERSION}.idx"));
+}
+
+#[test]
+fn a_failed_export_leaves_no_file_behind() {
+    let out = std::env::temp_dir().join("lean-audit-export-to.ndjson");
+    std::fs::write(&out, "an earlier export").unwrap();
+    let mut bad = std::process::Command::new("rustc");
+    bad.arg("--no-such-flag");
+    assert!(export_to(bad, Path::new("."), &out).is_err());
+    assert!(!out.exists(), "neither a cut-off nor an earlier export may be left for analyze to read");
+    let mut good = std::process::Command::new("rustc");
+    good.arg("--version");
+    export_to(good, Path::new("."), &out).unwrap();
+    assert!(std::fs::read_to_string(&out).unwrap().starts_with("rustc"));
+    std::fs::remove_file(&out).ok();
 }
 
 #[test]

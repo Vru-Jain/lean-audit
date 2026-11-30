@@ -121,7 +121,7 @@ fn scores_against_a_small_key() {
 fn vpvnp_end_to_end() {
     let dir = PathBuf::from(r"C:\Users\vrush\Projects\formal-math\vp-vnp");
     let rev = "0df444a360eaa60ab8c11dca51a86af692955474";
-    let idx = dirs::data_local_dir().unwrap().join(format!("lean-audit/mathlib-{rev}.idx"));
+    let idx = lean_audit::prepare::mathlib_index_path(rev).unwrap();
     let a = analyze(&AnalyzeArgs {
         dir: dir.clone(),
         paper_pdf: Some(dir.join("paper.pdf")),

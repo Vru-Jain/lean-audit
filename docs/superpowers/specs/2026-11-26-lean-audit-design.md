@@ -146,14 +146,16 @@ the next reads, so stages can be re-run and inspected alone.
 
 ### 0. Prepare (`lean-audit prepare <project-dir>`)
 
-Shells out to existing tools; no Lean code of ours:
+Shells out to existing tools, plus one small Lean program of ours for the Mathlib index (amended 2026-11-28):
 
 1. Check for elan; if missing, print the install command and stop.
 2. In the project: `lake exe cache get`, then `lake build`.
 3. Build lean4export at the project's toolchain version (cached per version).
 4. Export the project's modules and their dependencies to NDJSON.
-5. Export Mathlib once per Mathlib commit for the duplicate index (cached, reused across
-   projects on the same commit).
+5. Hash the type of every Mathlib theorem once per Mathlib commit for the duplicate index (cached, reused
+   across projects on the same commit). Amended 2026-11-28: a full lean4export of Mathlib ran out of memory on a
+   16 GB laptop, so `src/lean/TypeHash.lean`, built for the project's toolchain, writes the index directly with
+   the same hash as the Rust side; the index file name carries the hash scheme's version.
 
 ### 1. Ingest (Rust)
 
@@ -165,9 +167,9 @@ Shells out to existing tools; no Lean code of ours:
   fail to resolve.`
 - **Source text:** for each project declaration, its docstring, its attributes, and its
   signature as written (source text up to `:=`); module header docstrings.
-- **Mathlib index:** a separate streaming pass over the Mathlib export that keeps one 64-bit
-  structural hash per expression and records the type hash and doc-gen4 URL of each Mathlib
-  theorem. No Mathlib terms are held in memory.
+- **Mathlib index:** one 64-bit structural type hash per Mathlib theorem, written by `TypeHash.lean`
+  (amended 2026-11-28; was a streaming pass over a Mathlib export). Doc-gen4 links are built from each
+  constant's module. No Mathlib terms are held in memory.
 
 ### 2. Analyze the Lean (Rust)
 
@@ -284,9 +286,9 @@ Scores from 1-4 are printed on the report's verdict view.
 
 - Name `lean-audit`, location `C:\Users\vrush\Projects\lean-audit`.
 - nanoda_lib reused for parsing and term types; its checker only behind `--recheck`.
-- No Lean code of our own; Batteries' linters are not used, and unused hypotheses are computed in
-  Rust from kernel terms.
-- The Mathlib duplicate index is a hash-only streaming pass, cached per Mathlib commit.
+- No Lean code of our own except `src/lean/TypeHash.lean`, which only hashes Mathlib theorem types (amended
+  2026-11-28); Batteries' linters are not used, and unused hypotheses are computed in Rust from kernel terms.
+- The Mathlib duplicate index is hash-only, cached per Mathlib commit and hash-scheme version.
 - The fixture's export is committed so tests run without Lean.
 - Appendix Q excluded from the tool's inputs and used only as the benchmark.
 - v1 is done when the pipeline runs end to end on vp-vnp, the fixture tests pass, and the report

@@ -3,7 +3,6 @@
 //! this tool.
 
 use crate::graph::{paper_tag, DEFAULT_PAPER_NAMESPACE};
-use crate::hashidx::{index_theorem_types, write_index};
 use crate::project::ProjectInfo;
 use crate::resources::{timed, StageResource};
 use crate::source::{read_project_decls, resolve_roots, SrcDecl};
@@ -19,7 +18,6 @@ const MAX_COMMAND_LINE: usize = 30_000;
 #[derive(Debug, Clone)]
 pub struct PrepareOut {
     pub project_export: PathBuf,
-    pub project_index: PathBuf,
     pub library_index: Option<PathBuf>,
     pub resources: Vec<StageResource>,
 }
@@ -44,7 +42,7 @@ pub fn export_command(lean4export: &Path, modules: &[String], names: &[String]) 
         + modules.iter().chain(names).map(|s| s.len() + 1).sum::<usize>();
     if len > MAX_COMMAND_LINE {
         bail!(
-            "export command line too long ({len} characters, limit {MAX_COMMAND_LINE}) for {} declaration names;              name the main theorems with --theorem",
+            "export command line too long ({len} characters, limit {MAX_COMMAND_LINE}) for {} declaration names; name the main theorems with --theorem",
             names.len()
         );
     }
@@ -94,6 +92,11 @@ pub fn lake_command(p: &ProjectInfo, args: &[&str], lean_threads: Option<usize>)
 
 fn cache_dir() -> Result<PathBuf> {
     Ok(dirs::data_local_dir().context("no local data directory")?.join("lean-audit"))
+}
+
+/// Where the Mathlib index for a revision is cached; the name carries the hash scheme's version.
+pub fn mathlib_index_path(rev: &str) -> Result<PathBuf> {
+    Ok(cache_dir()?.join(format!("mathlib-{rev}-v{}.idx", crate::hashidx::INDEX_VERSION)))
 }
 
 fn mathlib_rev(p: &ProjectInfo) -> Option<String> {
@@ -173,9 +176,19 @@ pub fn export_names(roots: &[String], decls: &[SrcDecl]) -> Vec<String> {
     names
 }
 
-fn export_to(mut c: Command, dir: &Path, out: &Path) -> Result<()> {
-    c.current_dir(dir).stdout(File::create(out).with_context(|| format!("creating {}", out.display()))?);
-    run(c, "lean4export")
+/// Runs `c` in `dir` with its standard output in `out`. An earlier `out` is removed first and the new one is
+/// renamed into place when `c` succeeds, so a failed run leaves neither a stale nor a cut-off export for `analyze`.
+pub fn export_to(mut c: Command, dir: &Path, out: &Path) -> Result<()> {
+    if out.exists() {
+        std::fs::remove_file(out).with_context(|| format!("removing {}", out.display()))?;
+    }
+    let partial = out.with_extension("partial");
+    c.current_dir(dir).stdout(File::create(&partial).with_context(|| format!("creating {}", partial.display()))?);
+    if let Err(e) = run(c, "lean4export") {
+        std::fs::remove_file(&partial).ok();
+        return Err(e);
+    }
+    std::fs::rename(&partial, out).with_context(|| format!("writing {}", out.display()))
 }
 
 pub fn prepare(p: &ProjectInfo, mathlib_index: bool, lean_threads: Option<usize>) -> Result<PrepareOut> {
@@ -198,16 +211,14 @@ pub fn prepare(p: &ProjectInfo, mathlib_index: bool, lean_threads: Option<usize>
     let out_dir = p.dir.join(".lake/lean-audit");
     std::fs::create_dir_all(&out_dir)?;
     let project_export = out_dir.join("project.ndjson");
-    let project_index = out_dir.join("project.idx");
     timed("export", &mut res, || {
         export_to(export_command(&tool, &export_modules(p, &decls, &names), &names)?, &p.dir, &project_export)
     })?;
-    timed("project-index", &mut res, || write_index(&index_theorem_types(&project_export)?, &project_index))?;
 
     let mut library_index = None;
     if mathlib_index {
         let rev = rev.context("--mathlib-index needs mathlib in lake-manifest.json")?;
-        let idx = cache_dir()?.join(format!("mathlib-{rev}.idx"));
+        let idx = mathlib_index_path(&rev)?;
         if !idx.exists() {
             // Written aside and renamed, so an interrupted run never leaves a partial index to be reused.
             let partial = idx.with_extension("idx.partial");
@@ -222,5 +233,5 @@ pub fn prepare(p: &ProjectInfo, mathlib_index: bool, lean_threads: Option<usize>
         library_index = Some(idx);
     }
     std::fs::write(out_dir.join("prepare-resources.json"), serde_json::to_string_pretty(&res)?)?;
-    Ok(PrepareOut { project_export, project_index, library_index, resources: res })
+    Ok(PrepareOut { project_export, library_index, resources: res })
 }
