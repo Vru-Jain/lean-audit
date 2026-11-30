@@ -8,11 +8,7 @@ use std::path::Path;
 /// The fixture's `.ilean` is committed under tests/; put it where `lake build` would.
 fn fixture() -> lean_audit::project::ProjectInfo {
     let dir = Path::new("fixtures/slop");
-    let built = dir.join(".lake/build/lib/lean/Slop.ilean");
-    if !built.exists() {
-        std::fs::create_dir_all(built.parent().unwrap()).unwrap();
-        std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
-    }
+    common::place_built("slop", "Slop.ilean");
     load_project(dir, &[]).unwrap()
 }
 

@@ -5,11 +5,7 @@ use std::process::Command;
 #[test]
 fn analyze_writes_an_audit_for_the_fixture() {
     let dir = Path::new("fixtures/slop");
-    let built = dir.join(".lake/build/lib/lean/Slop.ilean");
-    if !built.exists() {
-        std::fs::create_dir_all(built.parent().unwrap()).unwrap();
-        std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
-    }
+    common::place_built("slop", "Slop.ilean");
     let out = Command::new(env!("CARGO_BIN_EXE_lean-audit"))
         .args(["analyze", "fixtures/slop", "--paper-text", "fixtures/slop/paper.txt"])
         .args(["--export", "tests/fixtures/slop/export.ndjson"])
@@ -30,12 +26,7 @@ fn analyze_writes_an_audit_for_the_fixture() {
 
 #[test]
 fn report_renders_an_audit_file() {
-    let dir = Path::new("fixtures/slop");
-    let built = dir.join(".lake/build/lib/lean/Slop.ilean");
-    if !built.exists() {
-        std::fs::create_dir_all(built.parent().unwrap()).unwrap();
-        std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
-    }
+    common::place_built("slop", "Slop.ilean");
     let bin = env!("CARGO_BIN_EXE_lean-audit");
     let ok = Command::new(bin)
         .args([

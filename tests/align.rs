@@ -21,11 +21,7 @@ fn fx() -> &'static Fx {
     static F: OnceLock<Fx> = OnceLock::new();
     F.get_or_init(|| {
         let dir = Path::new("fixtures/slop");
-        let built = dir.join(".lake/build/lib/lean/Slop.ilean");
-        if !built.exists() {
-            std::fs::create_dir_all(built.parent().unwrap()).unwrap();
-            std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
-        }
+        common::place_built("slop", "Slop.ilean");
         let export = Path::new("tests/fixtures/slop/export.ndjson");
         let p = load_project(dir, &[]).unwrap();
         let k: Vec<KDecl> = load_export(export).unwrap();
@@ -340,3 +336,5 @@ Proof. By Proposition E.5.
         "{flags:?}"
     );
 }
+
+mod common;

@@ -31,11 +31,7 @@ fn analysis() -> &'static LeanAnalysis {
     static A: OnceLock<LeanAnalysis> = OnceLock::new();
     A.get_or_init(|| {
         let dir = Path::new("fixtures/slop");
-        let built = dir.join(".lake/build/lib/lean/Slop.ilean");
-        if !built.exists() {
-            std::fs::create_dir_all(built.parent().unwrap()).unwrap();
-            std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
-        }
+        common::place_built("slop", "Slop.ilean");
         let export = Path::new("tests/fixtures/slop/export.ndjson");
         let p = load_project(dir, &[]).unwrap();
         let k = load_export(export).unwrap();
@@ -153,13 +149,7 @@ fn unnamed_and_underscored_binders_are_not_unused_hypotheses() {
 /// The plain fixture: a lakefile.lean, no Comparator file, no paper and no Paper tags.
 fn plain() -> LeanAnalysis {
     let dir = Path::new("fixtures/plain");
-    for f in ["Plain.ilean", "Plain/Basic.ilean", "Plain/Main.ilean", "Plain/Shapes.ilean"] {
-        let built = dir.join(".lake/build/lib/lean").join(f);
-        if !built.exists() {
-            std::fs::create_dir_all(built.parent().unwrap()).unwrap();
-            std::fs::copy(Path::new("tests/fixtures/plain").join(f), &built).unwrap();
-        }
-    }
+    common::plain_dir();
     let export = Path::new("tests/fixtures/plain/export.ndjson");
     let mut p = load_project(dir, &[]).unwrap();
     lean_audit::source::resolve_roots(&mut p).unwrap();
@@ -211,3 +201,5 @@ fn same_named_private_theorems_are_judged_apart() {
         "fields are part of Pt"
     );
 }
+
+mod common;

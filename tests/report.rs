@@ -11,11 +11,7 @@ fn html() -> &'static str {
     static H: OnceLock<String> = OnceLock::new();
     H.get_or_init(|| {
         let dir = PathBuf::from("fixtures/slop");
-        let built = dir.join(".lake/build/lib/lean/Slop.ilean");
-        if !built.exists() {
-            std::fs::create_dir_all(built.parent().unwrap()).unwrap();
-            std::fs::copy("tests/fixtures/slop/Slop.ilean", &built).unwrap();
-        }
+        common::place_built("slop", "Slop.ilean");
         let audit = analyze(&AnalyzeArgs {
             dir: dir.clone(),
             export: Some("tests/fixtures/slop/export.ndjson".into()),
@@ -152,7 +148,7 @@ fn binders_read_as_written() {
 }
 
 fn slop_audit() -> lean_audit::model::Audit {
-    let dir = PathBuf::from("fixtures/slop");
+    let dir = common::slop_dir();
     analyze(&AnalyzeArgs {
         dir: dir.clone(),
         export: Some("tests/fixtures/slop/export.ndjson".into()),
