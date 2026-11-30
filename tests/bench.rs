@@ -144,3 +144,12 @@ fn vpvnp_end_to_end() {
     assert!(outside.is_empty(), "trusted surface outside Statement.lean: {outside:?}");
     assert!(!a.trusted_surface.is_empty());
 }
+
+#[test]
+fn an_answer_key_names_the_appendix_it_was_taken_from() {
+    let path = std::env::temp_dir().join("lean-audit-bench-appendix.toml");
+    std::fs::write(&path, "appendix = \"Q\"\n").unwrap();
+    assert_eq!(lean_audit::bench::answer_key_appendix(&path).unwrap().as_deref(), Some("Q"));
+    std::fs::write(&path, KEY).unwrap();
+    assert_eq!(lean_audit::bench::answer_key_appendix(&path).unwrap(), None);
+}

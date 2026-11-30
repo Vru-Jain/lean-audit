@@ -27,7 +27,7 @@ fn fx() -> &'static Fx {
         let k: Vec<KDecl> = load_export(export).unwrap();
         let idx = index_theorem_types(export).unwrap();
         let lean = analyze_lean(&p, &k, &read_project_decls(&p).unwrap(), &idx, Some(&idx), "Paper.");
-        let statements = parse_statements(&read_pages(None, Some(&dir.join("paper.txt"))).unwrap(), "Q");
+        let statements = parse_statements(&read_pages(None, Some(&dir.join("paper.txt"))).unwrap(), Some("Q"));
         let (rows, mut flags) = align(&statements, &lean.records);
         let lits: HashMap<String, BTreeSet<u64>> =
             k.iter().map(|d| (d.name.clone(), d.type_nat_lits.clone())).collect();
@@ -120,7 +120,7 @@ fn record(name: &str, docstring: &str) -> DeclRecord {
 #[test]
 fn quote_matching_survives_pdf_artefacts() {
     let pages = vec!["Corollary B.7. For every 𝑚 the Corol-\nlary holds by the ﬁrst bound.\n".to_string()];
-    let st = parse_statements(&pages, "Q");
+    let st = parse_statements(&pages, Some("Q"));
     let r = record("M.cor_x", "**Paper: Corollary cor:x.** \"For every m the Corollary holds by the first bound.\"");
     let (rows, flags) = align(&st, &[r]);
     assert_eq!(rows.len(), 1, "{flags:?}");
@@ -128,7 +128,7 @@ fn quote_matching_survives_pdf_artefacts() {
 }
 
 fn paper(text: &str) -> Vec<Statement> {
-    parse_statements(&[text.to_string()], "Q")
+    parse_statements(&[text.to_string()], None)
 }
 
 fn names(v: &[String]) -> Vec<&str> {

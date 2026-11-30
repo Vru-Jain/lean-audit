@@ -3,7 +3,7 @@
 use crate::model::Statement;
 use anyhow::{anyhow, bail, Context, Result};
 use regex::Regex;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
@@ -167,14 +167,36 @@ fn join_lines(lines: &[&str]) -> String {
     out
 }
 
-/// A page's first line is a running head when it is short and carries the page number.
-fn strip_running_head(page_no: usize, page: &str) -> Vec<&str> {
-    let mut lines: Vec<&str> = page.lines().collect();
-    if let Some(i) = lines.iter().position(|l| !l.trim().is_empty()) {
-        let words: Vec<&str> = lines[i].split_whitespace().collect();
-        if words.len() <= 8 && words.contains(&page_no.to_string().as_str()) {
-            lines.remove(i);
+/// A page's first line, when it is short enough to be a running head.
+fn head_candidate(page: &str) -> Option<Vec<&str>> {
+    let words: Vec<&str> = page.lines().find(|l| !l.trim().is_empty())?.split_whitespace().collect();
+    (words.len() <= 8).then_some(words)
+}
+
+/// Printed page number minus physical page number. It is 0 unless one other difference beats every rival and is
+/// seen on at least two pages and a quarter of them, so a few numbered captions are not taken for running heads.
+fn page_offset(pages: &[String]) -> i64 {
+    let mut votes: HashMap<i64, usize> = HashMap::new();
+    for (i, page) in pages.iter().enumerate() {
+        let nums: HashSet<i64> = head_candidate(page).into_iter().flatten().filter_map(|w| w.parse().ok()).collect();
+        for n in nums {
+            *votes.entry(n - (i as i64 + 1)).or_default() += 1;
         }
+    }
+    let most = votes.values().copied().max().unwrap_or(0);
+    let mut winners = votes.iter().filter(|&(_, &n)| n == most).map(|(&k, _)| k);
+    match (winners.next(), winners.next()) {
+        (Some(k), None) if most >= 2 && most * 4 >= pages.len() => k,
+        _ => 0,
+    }
+}
+
+/// A page's first line is a running head when it is short and carries the page's printed number.
+fn strip_running_head(printed_no: i64, page: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = page.lines().collect();
+    if head_candidate(page).is_some_and(|w| w.contains(&printed_no.to_string().as_str())) {
+        let i = lines.iter().position(|l| !l.trim().is_empty()).expect("a head candidate has a first line");
+        lines.remove(i);
     }
     lines
 }
@@ -240,17 +262,18 @@ fn statement(kind: &str, number: &str, page: u32) -> Statement {
     }
 }
 
-/// Parses every numbered statement and numbered display before `Appendix <answer_key_appendix>.`.
-pub fn parse_statements(pages: &[String], answer_key_appendix: &str) -> Vec<Statement> {
-    let stop = format!("Appendix {answer_key_appendix}.");
+/// Parses every numbered statement and numbered display; with `stop_at`, only those before `Appendix <stop_at>.`.
+pub fn parse_statements(pages: &[String], stop_at: Option<&str>) -> Vec<Statement> {
+    let stop = stop_at.map(|a| format!("Appendix {a}."));
     let mut out = Vec::new();
     let mut cur: Option<Draft> = None;
     // A statement is printed once; a later line that looks like its header is a reference that wrapped.
     let mut seen = HashSet::new();
+    let offset = page_offset(pages);
     'pages: for (i, page) in pages.iter().enumerate() {
-        for line in strip_running_head(i + 1, page) {
+        for line in strip_running_head(i as i64 + 1 + offset, page) {
             let t = line.trim();
-            if t.starts_with(&stop) {
+            if stop.as_deref().is_some_and(|s| t.starts_with(s)) {
                 break 'pages;
             }
             if let Some(h) = HEADER.captures(t).filter(|h| seen.insert(format!("{} {}", &h[1], &h[2]))) {

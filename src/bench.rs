@@ -89,6 +89,16 @@ fn flag_statements<'a>(f: &'a Flag, stmt_of: &HashMap<&'a str, Vec<&'a str>>) ->
     v
 }
 
+/// The paper appendix the answer key was transcribed from, if the key names one. Statement parsing stops there.
+pub fn answer_key_appendix(key: &Path) -> Result<Option<String>> {
+    #[derive(Deserialize)]
+    struct Head {
+        appendix: Option<String>,
+    }
+    let text = std::fs::read_to_string(key).with_context(|| format!("reading {}", key.display()))?;
+    Ok(toml::from_str::<Head>(&text).context("parsing answer key")?.appendix)
+}
+
 /// Lean names in Table 3 are printed without this prefix.
 const TABLE3_PREFIX: &str = "Paper.";
 

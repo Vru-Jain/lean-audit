@@ -13,9 +13,6 @@ use anyhow::{Context, Result};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-/// Parsing stops at this appendix: it is the paper's own paper-to-Lean table, kept for the benchmark.
-pub const ANSWER_KEY_APPENDIX: &str = "Q";
-
 #[derive(Debug, Clone, Default)]
 pub struct AnalyzeArgs {
     pub dir: PathBuf,
@@ -74,10 +71,12 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
     });
     // Without a paper the audit covers the Lean side only.
     let paper = a.paper_pdf.as_deref().or(a.paper_text.as_deref());
+    // An answer key transcribed from the paper's own appendix: parsing stops there, so the key does not grade itself.
+    let stop_at = a.answer_key.as_deref().map(crate::bench::answer_key_appendix).transpose()?.flatten();
     let statements = match paper {
         Some(_) => timed("paper", &mut res, || {
             read_pages(a.paper_pdf.as_deref(), a.paper_text.as_deref())
-                .map(|pages| parse_statements(&pages, ANSWER_KEY_APPENDIX))
+                .map(|pages| parse_statements(&pages, stop_at.as_deref()))
         })?,
         None => Vec::new(),
     };
