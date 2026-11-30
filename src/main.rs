@@ -1,6 +1,6 @@
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
-use lean_audit::cli::{analyze, summary, AnalyzeArgs};
+use lean_audit::cli::{analyze, summary, write_whole, AnalyzeArgs};
 use lean_audit::model::Audit;
 use lean_audit::prepare::prepare;
 use lean_audit::project::load_project;
@@ -110,7 +110,7 @@ fn main() -> Result<()> {
         }
         Cmd::Report { audit, out } => {
             let a: Audit = serde_json::from_str(&std::fs::read_to_string(&audit)?)?;
-            std::fs::write(&out, render(&a))?;
+            write_whole(&out, &render(&a))?;
             println!("report: {}", out.display());
         }
         Cmd::Run { dir, theorems, paper, mathlib_index, lean_threads } => {
@@ -127,7 +127,7 @@ fn main() -> Result<()> {
             })?;
             print!("{}", summary(&a));
             let html = a.project.dir.join(".lake/lean-audit/report.html");
-            std::fs::write(&html, render(&a))?;
+            write_whole(&html, &render(&a))?;
             println!("report: {}", html.display());
         }
     }

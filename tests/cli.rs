@@ -72,3 +72,26 @@ fn analyze_works_without_a_comparator_file_or_a_paper() {
     assert!(audit.paper.is_none() && audit.statements.is_empty() && audit.alignment.is_empty());
     assert!(audit.flags.iter().all(|f| f.statement.is_none()), "{:?}", audit.flags);
 }
+
+#[test]
+fn a_failed_write_leaves_no_temporary_file() {
+    let dir = std::env::temp_dir().join("lean-audit-write-whole");
+    let target = dir.join("report.html");
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&target).unwrap();
+    assert!(lean_audit::cli::write_whole(&target, "x").is_err(), "the target is a directory");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "only the directory itself is left");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_output_is_written_through() {
+    let dir = std::env::temp_dir().join("lean-audit-write-link");
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let (real, link) = (dir.join("real.html"), dir.join("link.html"));
+    std::fs::write(&real, "old").unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    lean_audit::cli::write_whole(&link, "new").unwrap();
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
+}

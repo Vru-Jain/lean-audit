@@ -11,7 +11,7 @@ use crate::resources::{timed, StageResource};
 use crate::source::{external_modules, mathlib_doc_url, read_library_decls};
 use anyhow::{Context, Result};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Parsing stops at this appendix: it is the paper's own paper-to-Lean table, kept for the benchmark.
 pub const ANSWER_KEY_APPENDIX: &str = "Q";
@@ -27,6 +27,23 @@ pub struct AnalyzeArgs {
     pub library_index: Option<PathBuf>,
     pub answer_key: Option<PathBuf>,
     pub recheck: bool,
+}
+
+/// Writes `contents` under a temporary name and renames it into place, so a reader never sees a half-written file.
+/// A symlink or a device such as /dev/stdout is written through instead: a rename would replace it.
+pub fn write_whole(path: &Path, contents: &str) -> Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| !m.is_file()) {
+        return std::fs::write(path, contents).with_context(|| format!("writing {}", path.display()));
+    }
+    // Unique per process and per call: two writers of the same file must not share a temporary.
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
+    let done = std::fs::write(&tmp, contents).and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        std::fs::remove_file(&tmp).ok();
+    }
+    done.with_context(|| format!("writing {}", path.display()))
 }
 
 pub fn audit_path(p: &ProjectInfo) -> PathBuf {
@@ -101,8 +118,7 @@ pub fn analyze(a: &AnalyzeArgs) -> Result<Audit> {
     }
     let path = audit_path(&p);
     std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, serde_json::to_string_pretty(&audit)?)
-        .with_context(|| format!("writing {}", path.display()))?;
+    write_whole(&path, &serde_json::to_string_pretty(&audit)?)?;
     Ok(audit)
 }
 
