@@ -173,3 +173,11 @@ fn modules_lake_never_built_are_listed() {
     let p = load_project(&dir, &[]).unwrap();
     assert_eq!(unbuilt_modules(&p).unwrap(), ["Plain.Orphan"]);
 }
+
+#[test]
+fn a_private_theorem_named_by_its_kernel_name_resolves_to_its_source_name() {
+    let dir = common::plain_dir();
+    let mut p = load_project(&dir, &["_private.Plain.Basic.0.Plain.unusedHelper".to_string()]).unwrap();
+    resolve_roots(&mut p).unwrap();
+    assert_eq!(p.roots, ["Plain.unusedHelper"], "one name per declaration inside the audit");
+}

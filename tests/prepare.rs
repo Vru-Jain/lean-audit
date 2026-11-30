@@ -101,3 +101,9 @@ fn type_hasher_agrees_with_the_export_index() {
     assert!(lean.contains_key("Slop.my_add_comm"));
     std::fs::remove_file(out).ok();
 }
+
+#[test]
+fn a_private_main_theorem_exports_by_its_kernel_name() {
+    let decls = [src("Plain.helper", "_private.Plain.Basic.0.Plain.helper", None)];
+    assert_eq!(export_names(&["Plain.helper".into()], &decls), ["_private.Plain.Basic.0.Plain.helper"]);
+}

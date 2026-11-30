@@ -159,7 +159,11 @@ pub fn type_hash_command(tool: &Path, out: &Path, modules: &[String]) -> Command
 /// The roots plus every Paper-tagged or `Paper.`-namespaced declaration, by kernel name: lean4export looks
 /// private declarations up as `_private.<Module>.0.<Name>`.
 pub fn export_names(roots: &[String], decls: &[SrcDecl]) -> Vec<String> {
-    let mut names = roots.to_vec();
+    // lean4export finds declarations by kernel name; a private root is named by its short name inside the audit.
+    let mut names: Vec<String> = roots
+        .iter()
+        .map(|r| decls.iter().find(|d| d.name == *r).map_or_else(|| r.clone(), |d| d.kernel_name.clone()))
+        .collect();
     for d in decls {
         let tagged = paper_tag(d.docstring.as_deref()).is_some() || d.name.starts_with(DEFAULT_PAPER_NAMESPACE);
         if tagged && !names.contains(&d.kernel_name) {

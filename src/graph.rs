@@ -117,6 +117,14 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// The kernel name of a declaration the audit names `name`; names that are not project declarations pass through.
+    fn kname<'b>(&self, name: &'b str) -> &'b str
+    where
+        'a: 'b,
+    {
+        self.plain_to_kernel.get(name).copied().unwrap_or(name)
+    }
+
     fn is_project(&self, kname: &str) -> bool {
         self.owner(kname).is_some()
     }
@@ -135,6 +143,7 @@ impl<'a> Ctx<'a> {
 pub fn rank_roots(roots: &mut Vec<String>, k: &[KDecl], s: &[SrcDecl]) {
     let cx = Ctx::new(k, s);
     let reach = |root: &str| {
+        let root = cx.kname(root);
         let mut owners = BTreeSet::new();
         let mut seen = HashSet::new();
         let mut stack: Vec<&str> = cx.deps(root).map(String::as_str).collect();
@@ -152,7 +161,7 @@ pub fn rank_roots(roots: &mut Vec<String>, k: &[KDecl], s: &[SrcDecl]) {
     let sets: Vec<(String, BTreeSet<&str>)> = roots.iter().map(|r| (r.clone(), reach(r))).collect();
     let mut kept: Vec<(&String, usize)> = sets
         .iter()
-        .filter(|(r, _)| cx.owner(r).is_none_or(|o| !sets.iter().any(|(_, set)| set.contains(o))))
+        .filter(|(r, _)| cx.owner(cx.kname(r)).is_none_or(|o| !sets.iter().any(|(_, set)| set.contains(o))))
         .map(|(r, set)| (r, set.len()))
         .collect();
     kept.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
@@ -172,7 +181,7 @@ pub fn analyze_lean(
 
     // Reachability from the roots, through type and value edges, over the whole export.
     let mut reachable: HashSet<&str> = HashSet::new();
-    let mut stack: Vec<&str> = p.roots.iter().map(String::as_str).collect();
+    let mut stack: Vec<&str> = p.roots.iter().map(|r| cx.kname(r)).collect();
     while let Some(n) = stack.pop() {
         if reachable.insert(n) {
             stack.extend(cx.deps(n).map(String::as_str));
@@ -185,7 +194,7 @@ pub fn analyze_lean(
     let mut axiom_roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for root in &p.roots {
         let mut seen = HashSet::new();
-        let mut stack = vec![root.as_str()];
+        let mut stack = vec![cx.kname(root)];
         let mut found = BTreeSet::new();
         while let Some(n) = stack.pop() {
             if !seen.insert(n) {
@@ -300,7 +309,7 @@ pub fn analyze_lean(
     let mut stack: Vec<&str> = p
         .roots
         .iter()
-        .filter_map(|r| cx.by_name.get(r.as_str()))
+        .filter_map(|r| cx.by_name.get(cx.kname(r)))
         .flat_map(|d| d.type_consts.iter().map(String::as_str))
         .filter(|c| cx.is_project(c))
         .collect();
@@ -435,7 +444,7 @@ pub fn analyze_lean(
     }
 
     // Universe restriction, as one grouped flag.
-    if p.roots.iter().any(|r| cx.by_name.get(r.as_str()).is_some_and(|d| d.uparams > 0)) {
+    if p.roots.iter().any(|r| cx.by_name.get(cx.kname(r)).is_some_and(|d| d.uparams > 0)) {
         let mono: Vec<&str> = s
             .iter()
             .filter(|d| is_tagged(&d.name) && src_reachable(&d.name))

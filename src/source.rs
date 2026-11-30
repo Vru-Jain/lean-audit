@@ -100,7 +100,8 @@ pub fn top_theorems(p: &ProjectInfo) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Fills empty `roots` with the top theorems, and checks that named roots are declared in the built sources.
+/// Fills empty `roots` with the top theorems, and checks that named roots are declared in the built sources,
+/// writing each the way the audit names that declaration (a private theorem by its short name unless two share it).
 /// True when the roots were found automatically.
 pub fn resolve_roots(p: &mut ProjectInfo) -> Result<bool> {
     if p.roots.is_empty() {
@@ -114,12 +115,13 @@ pub fn resolve_roots(p: &mut ProjectInfo) -> Result<bool> {
         return Ok(true);
     }
     let decls = read_project_decls(p)?;
-    let missing: Vec<&str> = p
-        .roots
-        .iter()
-        .filter(|r| !decls.iter().any(|d| &d.kernel_name == *r || &d.name == *r))
-        .map(String::as_str)
-        .collect();
+    let mut missing = Vec::new();
+    for r in &mut p.roots {
+        match decls.iter().find(|d| d.kernel_name == *r || d.name == *r) {
+            Some(d) => *r = d.name.clone(),
+            None => missing.push(r.clone()),
+        }
+    }
     if !missing.is_empty() {
         bail!(
             "not declared in the built sources of {}: {} (is the project built, and the name fully qualified?)",

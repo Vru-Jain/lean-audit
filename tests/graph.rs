@@ -210,4 +210,18 @@ fn a_module_lake_never_built_is_flagged() {
     assert!(!f.detail.contains("imports"), "a default-target list can be the cause instead: {}", f.detail);
 }
 
+#[test]
+fn a_private_main_theorem_named_by_its_short_name_is_followed() {
+    let dir = Path::new("fixtures/plain");
+    plain();
+    let mut p = load_project(dir, &["Plain.unusedHelper".to_string()]).unwrap();
+    lean_audit::source::resolve_roots(&mut p).unwrap();
+    let k = lean_audit::kernel::load_export(Path::new("tests/fixtures/plain/export.ndjson")).unwrap();
+    let s = lean_audit::source::read_project_decls(&p).unwrap();
+    let a = analyze_lean(&p, &k, &s, &Default::default(), None, "Paper.");
+    let dead = a.flags.iter().any(|f| f.kind == FlagKind::DeadCode && f.decl.as_deref() == Some("Plain.unusedHelper"));
+    assert!(!dead, "the main theorem itself is reached: {:?}", a.flags);
+    assert!(a.axioms.contains_key("Plain.unusedHelper"), "{:?}", a.axioms);
+}
+
 mod common;
