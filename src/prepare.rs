@@ -195,6 +195,7 @@ pub fn prepare(p: &ProjectInfo, mathlib_index: bool, lean_threads: Option<usize>
     if Command::new("elan").arg("--version").output().is_err() {
         bail!("elan is not installed; install it from https://github.com/leanprover/elan (on Windows: winget install Lean.Elan), then rerun");
     }
+    crate::resources::track_children();
     let mut res = Vec::new();
     let rev = mathlib_rev(p);
     if rev.is_some() {

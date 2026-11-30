@@ -178,7 +178,9 @@ pub fn summary(a: &Audit) -> String {
     }
     for r in &a.resources {
         let mem = r.peak_rss_bytes.map_or("?".into(), |b| format!("{} MB", b / 1_000_000));
-        out.push_str(&format!("  {:<15} {:>8} ms  peak {mem}\n", r.stage, r.wall_ms));
+        let child =
+            r.children_peak_bytes.map_or(String::new(), |b| format!(", largest process so far {} MB", b / 1_000_000));
+        out.push_str(&format!("  {:<15} {:>8} ms  peak {mem}{child}\n", r.stage, r.wall_ms));
     }
     out
 }
