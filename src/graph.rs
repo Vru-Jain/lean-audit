@@ -59,10 +59,7 @@ fn source_text(d: &SrcDecl) -> Option<String> {
     let text = std::fs::read_to_string(&d.file).ok()?;
     let lines: Vec<&str> = text.lines().collect();
     let (a, b) = (d.lines.0 as usize - 1, (d.lines.1 as usize).min(lines.len()));
-    Some(lines.get(a..b)?.join(
-        "
-",
-    ))
+    Some(lines.get(a..b)?.join("\n"))
 }
 
 /// Compiler-generated names (`_proof_1`, `match_1`, `_private`, `eq_1`, ...), which never appear in source.
